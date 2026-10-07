@@ -1,9 +1,8 @@
 """Seis páginas. As duas páginas administrativas validam o perfil na entrada."""
-from pathlib import Path
 import pandas as pd
 import streamlit as st
 
-from ui.components import frame_image, table, timestamp
+from ui.components import csv_bytes, frame_image, table, timestamp
 
 
 def home(backend, token):
@@ -49,9 +48,11 @@ def home(backend, token):
 def dashboard(backend, token):
     options = {"Últimas 6 horas": 6, "Últimas 24 horas": 24,
                "Últimos 3 dias": 72, "Últimos 7 dias": 168}
-    choice = st.selectbox("Intervalo de tempo", list(options), index=1, disabled=True)
-    st.caption(f"Referência do período: {timestamp(backend.reference_time)} (Brasília)")
-    history = backend.measurements(token, 24)
+    choice = st.selectbox("Intervalo de tempo", list(options), index=1)
+    if st.button("Atualizar dados"):
+        added = backend.refresh(token)
+        st.success(f"Histórico atualizado: {added} novo(s) intervalo(s)." if added else "Histórico consultado. Nenhum novo intervalo de 2 minutos disponível.")
+    history = backend.measurements(token, options[choice])
     config = backend.settings(token)
     if history.empty:
         st.info("Nenhuma medição disponível no período.")
@@ -65,9 +66,13 @@ def dashboard(backend, token):
             st.error("Nível atingiu o limite crítico.")
         else:
             st.success("Nível abaixo do limite crítico.")
-        st.html((Path(__file__).resolve().parents[1] / "assets/dashboard.svg").read_text(encoding="utf-8"))
-        st.caption("Histórico de 24 horas • horários de Brasília.")
-        st.button("Exportar medições (CSV)", disabled=True)
+        chart = history.copy()
+        chart["timestamp"] = chart.timestamp.dt.tz_convert("America/Sao_Paulo").dt.tz_localize(None)
+        chart = chart.rename(columns={"timestamp":"Horário de Brasília", "nivel_cm":"Nível estimado (cm)"})
+        chart["Limite crítico (cm)"] = config["critical_level_cm"]
+        st.line_chart(chart.set_index("Horário de Brasília"),color=["#4A8CAF","#9782C5"],height=330)
+        st.caption("Horários de Brasília • intervalo entre medições: 2 minutos.")
+        st.download_button("Exportar medições (CSV)",csv_bytes(history),"medicoes.csv","text/csv")
     st.subheader("Últimas imagens processadas")
     table(backend.logs(token, "processamento").head(10))
 
@@ -107,10 +112,10 @@ def configuration(backend, token):
         st.caption("A relação representa quantos pixels correspondem a 1 metro na região calibrada.")
         with st.form("calibration"):
             ppm = st.number_input("Relação pixel/metro (px/m)", min_value=0.01,
-                                  value=config["pixels_per_meter"], step=1.0, disabled=True)
+                                  value=config["pixels_per_meter"], step=1.0)
             critical = st.number_input("Linha de limite — nível crítico (cm)", min_value=0.01,
-                                       value=config["critical_level_cm"], step=1.0, disabled=True)
-            submit = st.form_submit_button("Salvar configuração", type="primary", disabled=True)
+                                       value=config["critical_level_cm"], step=1.0)
+            submit = st.form_submit_button("Salvar configuração", type="primary")
         if submit:
             try:
                 backend.save_settings(token, ppm, critical)
@@ -118,7 +123,7 @@ def configuration(backend, token):
                 st.error(str(exc))
             else:
                 st.success("Configuração salva nesta sessão.")
-        st.caption("O limite é uma altura física em centímetros, não uma coordenada vertical da imagem. Parâmetros disponíveis somente para leitura.")
+        st.caption("O limite é uma altura física em centímetros, não uma coordenada vertical da imagem. As alterações aparecem na Home e no Dashboard.")
         with st.expander("Referência para integração com a câmera"):
             st.write("Em uma região com escala linear: nível_cm = (y_zero − y_água) × 100 / pixels_por_metro. O eixo y cresce para baixo; y_zero precisa ser obtido na calibração física.")
             st.write("A linha crítica da imagem será y_zero − limite_cm × pixels_por_metro / 100. A câmera deve corrigir perspectiva/distorção antes da conversão. Este painel apenas armazena os parâmetros; não recalcula medições passadas.")
@@ -130,16 +135,16 @@ def resources(backend, token):
         st.success(message)
     users = backend.list_users(token)
     st.subheader("Gestão de usuários")
-    st.table(pd.DataFrame(users)[["name","email","role"]].rename(
+    st.dataframe(pd.DataFrame(users)[["name","email","role"]].rename(
         columns={"name":"Nome","email":"E-mail","role":"Permissão"}), hide_index=True)
     add, remove = st.tabs(["Adicionar usuário", "Remover usuário"])
     with add:
         with st.form("add_user", clear_on_submit=True):
-            name = st.text_input("Nome", disabled=True)
-            email = st.text_input("E-mail do novo usuário", disabled=True)
-            password = st.text_input("Senha inicial", type="password", disabled=True)
-            role = st.selectbox("Perfil", ["Visitante", "ADM"], disabled=True)
-            submitted = st.form_submit_button("Adicionar usuário", type="primary", disabled=True)
+            name = st.text_input("Nome")
+            email = st.text_input("E-mail do novo usuário")
+            password = st.text_input("Senha inicial", type="password")
+            role = st.selectbox("Perfil", ["Visitante", "ADM"])
+            submitted = st.form_submit_button("Adicionar usuário", type="primary")
         if submitted:
             try:
                 backend.add_user(token, name, email, password, role)
@@ -156,9 +161,9 @@ def resources(backend, token):
         else:
             with st.form("delete_user"):
                 uid = st.selectbox("Usuário a remover", list(targets),
-                                   format_func=lambda uid: targets[uid]["email"], disabled=True)
-                confirm = st.checkbox("Confirmo a remoção do usuário selecionado", disabled=True)
-                submitted = st.form_submit_button("Remover usuário", disabled=True)
+                                   format_func=lambda uid: targets[uid]["email"])
+                confirm = st.checkbox("Confirmo a remoção do usuário selecionado")
+                submitted = st.form_submit_button("Remover usuário")
             if submitted:
                 if not confirm:
                     st.error("Marque a confirmação para remover o usuário.")

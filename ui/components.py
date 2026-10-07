@@ -26,7 +26,7 @@ def table(frame):
         "nivel_cm": "Nível (cm)", "email": "E-mail", "evento": "Evento",
         "imagem": "Imagem", "tempo_ms": "Processamento (ms)", "status": "Status",
         "limiar_cm": "Limite no evento (cm)", "canal": "Canal"})
-    st.table(display, hide_index=True)
+    st.dataframe(display, hide_index=True, width="stretch")
 
 
 def style():
@@ -76,11 +76,16 @@ def frame_image(level_cm, index=0):
     return img
 
 
-def header(title, subtitle):
-    """Cabeçalho da estação sem identidade ou perfil de usuário."""
-    st.caption("MONITORAMENTO DE ENCHENTES  /  PI-001")
-    st.title(title)
-    st.caption(subtitle)
+def header(title, subtitle, user):
+    left, right = st.columns([5,1])
+    with left:
+        st.caption("MONITORAMENTO DE ENCHENTES / PI-001")
+        st.title(title)
+        st.caption(subtitle)
+    with right:
+        st.image(avatar(), width=52)
+        st.text(user["name"])
+        st.caption(user["role"])
 
 
 def csv_bytes(frame):

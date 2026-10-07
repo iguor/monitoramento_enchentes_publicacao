@@ -1,11 +1,3 @@
-NOTA ATUAL: a versão estática usa data/static_data.json e bloqueia escritas.
-O texto abaixo é referência futura; comentários/métodos antigos podem não existir
-mais no serviço estático e não indicam integração implementada.
-
-ATUALIZAÇÃO: a interface desta pasta agora funciona sem login. As orientações
-abaixo descrevem uma integração FUTURA com autenticação. open_local_session
-cria apenas um token técnico local e não deve autorizar operações reais no Firebase.
-
 # Substituir os mocks pelo Firebase
 
 Esta entrega mantém a integração real deliberadamente desativada. Procure comentários

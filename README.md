@@ -1,22 +1,25 @@
-# Monitoramento de Enchentes — dados estáticos
+# Monitoramento de Enchentes — painel funcional
 
-Home direta, sem login. Todas as telas leem `data/static_data.json`.
-Datas e valores não mudam com o relógio, navegação ou reinício. Referência:
-05/10/2026 às 12:00 de Brasília. Imagens são desenhos de registros fixos.
-Configurações e cadastros são somente leitura; período e exportação também estão desativados.
-Firebase e hardware não estão conectados. Consulte `FUNCIONAMENTO.txt`.
+Login, ADM/Visitante, seis páginas, gráfico interativo, períodos, CSV, atualização,
+calibração, cadastro e remoção restaurados. Firebase continua simulado, com dados
+em memória por sessão e imagens ilustrativas. Consulte FUNCIONAMENTO.txt.
 
-Execute nesta pasta:
+| Perfil | E-mail | Senha local |
+|---|---|---|
+| ADM | adm@demo.com | Adm@12345 |
+| Visitante | visitante@demo.com | Visita@12345 |
+
+No terminal desta pasta, após parar o servidor anterior:
 ```powershell
 .\.venv\Scripts\python.exe -m streamlit run app.py
 ```
-Reinicie o servidor após atualizar os arquivos. O ZIP não inclui `.venv`.
-Para alterar o cenário intencionalmente, edite o JSON e reinicie.
+
+A sessão não persiste em banco. Cadastros podem ser testados após Sair na mesma
+sessão, sem recarregar o navegador. O ZIP não contém o ambiente .venv.
 
 Testes:
 ```powershell
 .\.venv\Scripts\python.exe -m unittest discover -s tests -v
 ```
 
-Gráfico conceitual em assets/dashboard.svg, sem menu de ações. Tabelas estáticas.
-Somente navegação, abas e expansores são interativos.
+Os dados JSON e SVG antigos são referências não utilizadas. A publicação permanece adiada.

@@ -1,125 +1,130 @@
-SISTEMA DE MONITORAMENTO DE ENCHENTES - VERSÃO ESTÁTICA
-Atualização: 05/10/2026
+MONITORAMENTO DE ENCHENTES - PAINEL FUNCIONAL RESTAURADO
+Atualizado em 07/10/2026
 
-1. FUNCIONAMENTO GERAL
-O painel abre diretamente na Home, sem login. As seis páginas estão disponíveis.
-Todos os dados apresentados são fixos, inclusive datas, usuários, configurações,
-imagens, indicadores e logs. Somente a navegação entre telas, abas e expansores continua funcionando.
-Não há integração ativa com Firebase, câmera, Raspberry Pi ou envio de alertas.
-Os rótulos da interface não comprovam conectividade ou medições reais.
+1. ESCOPO
+Foram restauradas as funcionalidades do painel original: login, logout,
+perfis ADM/Visitante, seis páginas, gráfico interativo, seleção de período,
+exportação CSV, atualização manual, calibração e cadastro/remoção de usuários.
+Esta versão substitui o protótipo estático. Não foi publicada na internet.
+Firebase e hardware permanecem simulados; não há notificações reais.
+Os avisos de demonstração não foram recolocados nas telas, mas esta documentação
+explicita a origem dos dados e os limites da implementação.
 
-2. ARMAZENAMENTO
-O conjunto completo fica no arquivo data/static_data.json, incluído no projeto.
-MockBackend carrega uma cópia desse arquivo em memória para leitura.
-Não gera novos valores, não usa o relógio atual, não grava no arquivo nem acrescenta
-logs ao navegar. Reiniciar a aplicação ou abrir nova sessão mostra os mesmos dados.
-A sessão interna usa token aleatório apenas para o contrato das funções: esse token
-não é dado exibido, não altera o JSON e não identifica uma pessoa autenticada.
+2. ACESSO
+ADM: adm@demo.com / Adm@12345
+Visitante: visitante@demo.com / Visita@12345
+Credencial incorreta ou usuário inexistente mostra "Acesso não permitido".
+Visitante acessa Home, Dashboard, Informações do Dispositivo e Logs.
+ADM também acessa Configuração e Recursos.
+O perfil vem do serviço, e operações administrativas também são verificadas nele.
+Sair invalida o token e limpa a interface, preservando o backend da sessão.
+Não há Super-Admin nem recuperação de senha.
 
-A referência fixa é 05/10/2026 às 12:00 de Brasília (15:00 UTC).
-O histórico contém 5.041 medições, cobrindo sete dias a cada dois minutos.
-Esses valores foram gerados uma única vez para criar o arquivo. Não são recalculados
-quando o aplicativo é executado. O gráfico varia ao longo do período, mas seu
-conteúdo não muda entre acessos. Estático não significa uma linha horizontal.
+3. TELAS
+Home: avatar padrão, nome/perfil, quatro imagens em ordem cronológica inversa,
+indicadores de processamento e comunicação, limite crítico e última medição.
+Dashboard: gráfico interativo de nível em centímetros com linha de limite;
+períodos de 6 h, 24 h (padrão), 3 dias e 7 dias; nível atual e máximo;
+menu nativo de gráfico, atualização manual, exportação CSV e dez últimos logs.
+O CSV exporta os registros do período selecionado, em UTC, com UTF-8 BOM.
+A interface apresenta os horários em Brasília.
+Informações: modelo, câmera, temperatura, tempo de resposta, firmware e horário.
+Logs: processamento, acesso ao painel e eventos de alerta em tabelas interativas.
+Configuração: relação pixel/metro e limite crítico em cm, positivos e finitos.
+O limite atualizado aparece na Home e no gráfico. Alterar escala não recalcula
+histórico nem executa processamento real de imagens.
+Recursos: tabela de contas, cadastro ADM/Visitante e remoção de visitantes.
+Valida nome, e-mail, duplicidade, perfil e senha de pelo menos oito caracteres.
+Remoção exige confirmação. A própria conta e administradores são protegidos.
+A remoção invalida tokens existentes da conta. Não há edição de contas.
 
-3. IMAGENS
-Os quatro registros de imagem estão em data/static_data.json, na chave images.
-A função frame_image, em ui/components.py, transforma os mesmos valores fixos
-em desenhos Pillow de 960 x 440 pixels. Não há fotografias reais nem consulta
-externa. Os desenhos são sempre iguais para os mesmos registros.
-Não existe armazenamento de capturas nem retenção local real de dez dias.
+4. ORIGEM E ARMAZENAMENTO
+services/mock_backend.py mantém uma instância de MockBackend na memória,
+em st.session_state.backend. Não grava banco, JSON, SQLite ou arquivos de captura.
+_users guarda perfis, salts aleatórios e hashes PBKDF2 das senhas.
+_sessions associa tokens locais a usuários. _access guarda ações da sessão.
+_settings guarda calibração. _measurements é um DataFrame com sete dias de
+medições calculadas em intervalos de dois minutos, a partir do relógio atual.
+_alerts guarda cruzamentos ascendentes de limite com o limiar do evento.
+O histórico inicial de alertas usa 270 cm. Novas amostras obtidas na atualização
+usam o limite vigente; eventos anteriores não são reescritos.
 
-4. PÁGINAS
-Home: imagem principal, três anteriores, datas fixas e indicadores fixos.
-Dashboard: gráfico fixo de 24 horas, nível atual, máximo e limite crítico.
-O seletor de período está desabilitado, fixo em 24 horas.
-Não há botão para atualizar medições. O botão de exportação é apenas visual e está desabilitado.
-Informações do Dispositivo: valores fixos de hardware, firmware e última comunicação.
-Logs: três tabelas fixas, sem registrar ações atuais do navegador.
-Configuração: campos de 100 px/m e 270 cm, desabilitados para edição/salvamento.
-Recursos: cadastros fixos de ADM e Visitante; formulários de adicionar/remover
-continuam visíveis, porém desabilitados. Cadastros não controlam acesso ao site.
+Atualizar dados adiciona períodos completos de dois minutos ao histórico gerado.
+Se ainda não passou um intervalo, informa que não há novidade. Não há captura
+contínua em segundo plano nem envio de e-mail/push. Valores são calculados por
+funções seno para gerar uma série plausível, não por um dispositivo real.
+Temperatura, estado da câmera/banco e vários contadores continuam valores fixos.
+A mensagem de banco online é devolvida pelo mock; não verifica rede ou Firebase.
 
-5. ESTRUTURA DO JSON
-reference_time: término fixo de todos os períodos.
-measurements: lista de timestamp UTC e nivel_cm.
-images: identificador, horário, nível, índice e descrição dos quatro desenhos.
-settings: calibração e limite crítico.
-device: câmera, temperatura, tempos, contadores e estado de comunicação.
-users: identificador, nome, e-mail e perfil; não há senha ou hash neste conjunto.
-logs: processamento, acessos e alertas, em listas independentes.
-Os horários são convertidos para Brasília na tela; CSV conserva UTC.
+Os arquivos data/static_data.json e assets/dashboard.svg foram preservados como
+referência da versão estática, mas NÃO são mais usados pelo painel restaurado.
+Dados mantidos na sessão sobrevivem a reexecuções e ao botão Sair na mesma sessão.
+Recarregar a aba, perder a sessão ou reiniciar o servidor pode descartá-los.
+Sessões diferentes têm dados independentes. Não há persistência compartilhada.
+Para testar uma conta criada, saia e entre na mesma sessão, sem recarregar a aba.
 
-6. FUNÇÕES DE app.py
-initialize: cria o backend, recupera/cria sessão técnica e inicia Home; remove
-estados da antiga tela de login. main: monta menu, cabeçalho e página selecionada.
-O estado de navegação pode mudar, mas o conjunto de dados permanece o mesmo.
+5. IMAGENS
+recent_images retorna metadados das quatro últimas medições.
+frame_image, em ui/components.py, desenha cada cena com Pillow em memória,
+a partir do nível informado. Não são fotos da câmera nem arquivos do Storage.
+O avatar é um desenho padrão, com cache, e não uma foto individual enviada.
+As imagens permanecem ilustrativas mesmo com os controles funcionando.
 
-7. FUNÇÕES DO SERVIÇO (services/mock_backend.py)
-DATA_FILE: caminho absoluto calculado a partir do módulo até static_data.json.
-__init__: lê JSON e define o horário de referência.
-open_local_session: cria token técnico sem registrar evento nos logs.
-current_user: valida token técnico; não autentica uma pessoa.
-_frame: produz DataFrame independente e converte timestamps para UTC.
-refresh: apenas valida sessão; mantido por compatibilidade, sem alterar dados.
-measurements: retorna cópia do recorte das 6/24/72/168 horas anteriores à referência.
-recent_images: retorna cópia dos quatro metadados e converte datas.
-settings: retorna cópia dos parâmetros fixos.
-device: retorna cópia dos indicadores e converte last_seen.
-logs: retorna cópia de uma das três tabelas; rejeita categoria desconhecida.
-list_users: retorna cópia dos cadastros fixos.
-save_settings, add_user e delete_user: rejeitam escrita com ValueError.
-Não há mais geração de série em execução, autenticação por senha ou CRUD ativo.
-Cópias nas leituras evitam que alterações acidentais feitas por uma página modifiquem
-o conjunto de referência carregado pelo serviço.
+6. CÓDIGO E FUNÇÕES
+app.py:
+initialize: prepara serviço e estados de login; invalida estado da versão anterior.
+clear_session: limpa estado da interface e autenticação, preservando backend.
+login: formulário, autenticação e mensagens de erro/sucesso.
+main: controla autenticação, páginas permitidas, sidebar, cabeçalho e erros.
+VERSION impede reutilizar a sessão técnica da antiga versão aberta sem login.
 
-8. FUNÇÕES DA INTERFACE
+services/mock_backend.py:
+utcnow: data/hora UTC; password_hash: PBKDF2-HMAC-SHA256, 120.000 iterações.
+__init__: cria contas, configurações, histórico e alertas iniciais.
+_create: monta cadastro interno; _public: remove hashes/salts da resposta.
+_log: registra ação; authenticate: confere senha e cria token; current_user:
+valida token; _admin: exige ADM; logout: revoga token e registra saída.
+_generate_history: gera sete dias de registros em intervalos de dois minutos.
+_crossings: extrai eventos que passaram de abaixo para acima/igual ao limite.
+refresh: avança histórico por intervalos completos e registra novos eventos.
+measurements: filtra período; recent_images: monta os quatro metadados recentes.
+settings: cópia dos parâmetros; save_settings: valida ADM e grava na sessão.
+device: indicadores; logs: tabelas de acesso, processamento e alertas.
+list_users: lista perfis públicos para ADM; add_user: valida e cria conta;
+delete_user: protege administradores, remove visitante e revoga seus tokens.
+
 ui/components.py:
-timestamp: formata datas para Brasília.
-table: prepara e apresenta tabelas; trata ausência de registros.
-style: aplica layout e responsividade.
-avatar: ícone reutilizável, atualmente não mostrado no cabeçalho.
-frame_image: desenha o canal a partir do nível e índice fixos.
-header: título, subtítulo e identificação da estação, sem perfil pessoal.
-csv_bytes: exporta DataFrame com UTF-8 BOM, sem índice.
+timestamp: formata em Brasília; table: tabela interativa e tratamento de vazios;
+style: aparência; avatar: desenho padrão; frame_image: imagem ilustrativa;
+header: título e perfil; csv_bytes: conversão para download CSV.
 
 ui/views.py:
-home: monta galeria e cards.
-dashboard: gráfico SVG fixo, métricas, controles desabilitados e últimos registros.
-device_info: apresenta indicadores fixos.
-logs: apresenta as três abas.
-require_admin: valida apenas a sessão técnica; todas as sessões têm acesso integral.
-configuration: apresenta formulário de calibração desabilitado.
-resources: tabela de usuários e formulários desabilitados.
-VIEWS: mapeamento dos seis nomes de página para as funções.
+home, dashboard, device_info, logs, configuration e resources montam as páginas.
+require_admin valida acesso às páginas restritas. VIEWS associa menu a funções.
+Os botões, formulários e seletor não estão mais desabilitados.
+st.line_chart substituiu o SVG e st.dataframe substituiu tabelas estáticas.
 
-9. ALTERAR O CENÁRIO DA APRESENTAÇÃO
-Para trocar os valores deliberadamente, edite data/static_data.json com o servidor
-parado e reinicie. Preserve nomes das chaves, tipos e datas com fuso horário.
-Medições, logs, imagens, configurações e dispositivo são registros separados:
-ajuste os campos relacionados em conjunto para manter coerência na apresentação.
-A interface não modifica esse arquivo. Não é necessário Firebase para executar.
+7. INTEGRAÇÃO REAL FUTURA
+Comentários FIREBASE no serviço e docs/FIREBASE.md orientam a substituição.
+Login por senha requer API cliente/REST; firebase-admin verifica tokens e gerencia
+contas, não realiza login com senha. Claims verificadas devem definir ADM.
+Admin SDK pode ignorar Security Rules; autorização no servidor continua necessária.
+Imagens reais devem ficar em Storage; metadados, medições e logs no RTDB.
+Heartbeat, inferência, persistência, sincronização offline e envio de alertas
+precisam ser implementados no dispositivo/backend. Nada disso foi ativado aqui.
+Não usar as contas locais de exemplo como autenticação de produção.
 
-10. EXECUTAR
-Dentro de monitoramento_enchentes_publicacao:
+8. EXECUÇÃO
+Abra terminal nesta pasta monitoramento_enchentes_publicacao.
+Encerre o servidor antigo com Ctrl+C e execute:
 .\.venv\Scripts\python.exe -m streamlit run app.py
-Após a atualização, pare o servidor com Ctrl+C e inicie novamente. O ambiente
-.venv foi preservado, mas não é incluído no ZIP de distribuição.
+O ambiente .venv existente foi preservado. Ele não acompanha o ZIP.
+A versão funciona sem Firebase e sem internet após instalação das dependências.
+Se a .venv apontar para um Python inexistente, será preciso recriar o ambiente
+com um interpretador Python disponível antes de executar.
 
-11. TESTES E ARQUIVOS AUXILIARES
-Testes de serviço verificam igualdade entre instâncias, estabilidade após refresh,
-bloqueio de escrita, cópias de leitura e períodos fixos. Testes da interface
-verificam seis páginas, Home direta, recuperação da sessão e controles desabilitados.
+9. VERIFICAÇÃO
+Testes cobrem login válido/inválido, saída, perfis, seis páginas, bloqueio de
+escritas de visitantes, filtro, CSV, atualização com relógio controlado,
+calibração, cadastro, confirmação de remoção e revogação de tokens.
 Execute: .\.venv\Scripts\python.exe -m unittest discover -s tests -v
-requirements.txt contém dependências; .streamlit/config.toml contém o tema;
-README.md resume a execução; docs/ contém orientações para integrações futuras.
-A publicação continua adiada. Esta versão não monitora situações reais.
-
-ATUALIZAÇÃO: PROTÓTIPO CONCEITUAL
-O gráfico é o arquivo assets/dashboard.svg, exibido por st.html, sem JavaScript,
-menu Show data, exportação PNG, zoom ou tela cheia do componente de gráficos.
-As tabelas usam st.table e não oferecem menus de exportação ou pesquisa.
-O seletor de período e o botão Exportar são desabilitados; não disparam ações.
-Não há geração de CSV na interface. csv_bytes permanece como utilitário não usado.
-O arquivo SVG é fixo e não se regenera ao editar o JSON: para alterar o cenário,
-atualize também esse desenho. Inclua assets/ e data/ ao distribuir o projeto.

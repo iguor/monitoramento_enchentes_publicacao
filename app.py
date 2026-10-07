@@ -1,46 +1,83 @@
-"""Painel sem tela de login. Execute: python -m streamlit run app.py."""
+"""Painel funcional com autenticação local simulada e controle de perfis."""
 import streamlit as st
-
 from services.mock_backend import MockBackend
 from ui.components import header, style
 from ui.views import VIEWS
 
 st.set_page_config(page_title="Monitoramento de Enchentes", page_icon="🌊", layout="wide")
+VERSION = "functional-2026-10-07"
 
 
 def initialize():
-    """Cria o serviço e uma sessão interna, sem solicitar credenciais."""
+    # Invalida sessões técnicas da antiga versão sem login após troca de código.
+    if st.session_state.get("app_version") != VERSION:
+        st.session_state.clear()
+        st.session_state.app_version = VERSION
     if "backend" not in st.session_state:
         st.session_state.backend = MockBackend()
-    backend = st.session_state.backend
-    token = st.session_state.get("local_token")
-    try:
-        backend.current_user(token)
-    except PermissionError:
-        st.session_state.local_token = backend.open_local_session()
-    # Remove estado de interface da versão antiga, se ainda existir na sessão.
-    for key in ("authenticated", "user", "role", "token", "login_feedback"):
-        st.session_state.pop(key, None)
-    if st.session_state.get("navigation") not in VIEWS:
-        st.session_state.navigation = "Home"
+    for key,value in dict(authenticated=False,user=None,role=None,token=None).items():
+        st.session_state.setdefault(key,value)
+
+
+def clear_session():
+    for key in list(st.session_state):
+        if key not in ("backend","app_version"):
+            del st.session_state[key]
+    initialize()
+
+
+def login():
+    with st.container(key="login_shell"):
+        st.title("Monitoramento de Enchentes")
+        st.caption("Acesse o painel da estação de monitoramento.")
+        with st.form("login",clear_on_submit=True):
+            email=st.text_input("E-mail")
+            password=st.text_input("Senha",type="password")
+            submit=st.form_submit_button("Login",type="primary")
+        if submit:
+            result=st.session_state.backend.authenticate(email,password)
+            if result is None:
+                st.error("Acesso não permitido")
+            else:
+                st.session_state.update(authenticated=True,token=result["token"],user=result["user"],role=result["user"]["role"],login_feedback=True)
+                st.rerun()
 
 
 def main():
-    """Abre Home e disponibiliza as seis páginas sem autenticação humana."""
     initialize()
     style()
-    backend = st.session_state.backend
-    token = st.session_state.local_token
+    if not st.session_state.authenticated:
+        login()
+        return
+    backend,token=st.session_state.backend,st.session_state.token
+    try:
+        user=backend.current_user(token)
+    except PermissionError:
+        clear_session()
+        st.rerun()
+    st.session_state.user,st.session_state.role=user,user["role"]
+    allowed=list(VIEWS) if user["role"]=="ADM" else list(VIEWS)[:4]
+    if st.session_state.get("navigation") not in allowed:
+        st.session_state.navigation="Home"
     with st.sidebar:
         st.title("🌊 Enchentes")
         st.caption("Barra de mais opções")
-        page = st.radio("Navegação", list(VIEWS), key="navigation", label_visibility="collapsed")
-    header(page, "Raspberry Pi 4 · Câmera CSI · Estação experimental")
+        page=st.radio("Navegação",allowed,key="navigation",label_visibility="collapsed")
+        st.divider()
+        st.text(user["email"])
+        st.caption(f"Permissão: {user['role']}")
+        if st.button("Sair"):
+            backend.logout(token)
+            clear_session()
+            st.rerun()
+    header(page,"Raspberry Pi 4 · Câmera CSI · Estação experimental",user)
+    if st.session_state.pop("login_feedback",False):
+        st.success("Login realizado com sucesso.")
     try:
-        VIEWS[page](backend, token)
+        VIEWS[page](backend,token)
     except PermissionError:
-        st.error("Sessão indisponível. Atualize a página.")
-    except (ConnectionError, TimeoutError, OSError):
+        st.error("Acesso não permitido")
+    except (ConnectionError,TimeoutError,OSError):
         st.error("Não foi possível carregar os dados. Tente novamente em instantes.")
 
 
