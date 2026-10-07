@@ -1,0 +1,125 @@
+SISTEMA DE MONITORAMENTO DE ENCHENTES - VERSÃO ESTÁTICA
+Atualização: 05/10/2026
+
+1. FUNCIONAMENTO GERAL
+O painel abre diretamente na Home, sem login. As seis páginas estão disponíveis.
+Todos os dados apresentados são fixos, inclusive datas, usuários, configurações,
+imagens, indicadores e logs. Somente a navegação entre telas, abas e expansores continua funcionando.
+Não há integração ativa com Firebase, câmera, Raspberry Pi ou envio de alertas.
+Os rótulos da interface não comprovam conectividade ou medições reais.
+
+2. ARMAZENAMENTO
+O conjunto completo fica no arquivo data/static_data.json, incluído no projeto.
+MockBackend carrega uma cópia desse arquivo em memória para leitura.
+Não gera novos valores, não usa o relógio atual, não grava no arquivo nem acrescenta
+logs ao navegar. Reiniciar a aplicação ou abrir nova sessão mostra os mesmos dados.
+A sessão interna usa token aleatório apenas para o contrato das funções: esse token
+não é dado exibido, não altera o JSON e não identifica uma pessoa autenticada.
+
+A referência fixa é 05/10/2026 às 12:00 de Brasília (15:00 UTC).
+O histórico contém 5.041 medições, cobrindo sete dias a cada dois minutos.
+Esses valores foram gerados uma única vez para criar o arquivo. Não são recalculados
+quando o aplicativo é executado. O gráfico varia ao longo do período, mas seu
+conteúdo não muda entre acessos. Estático não significa uma linha horizontal.
+
+3. IMAGENS
+Os quatro registros de imagem estão em data/static_data.json, na chave images.
+A função frame_image, em ui/components.py, transforma os mesmos valores fixos
+em desenhos Pillow de 960 x 440 pixels. Não há fotografias reais nem consulta
+externa. Os desenhos são sempre iguais para os mesmos registros.
+Não existe armazenamento de capturas nem retenção local real de dez dias.
+
+4. PÁGINAS
+Home: imagem principal, três anteriores, datas fixas e indicadores fixos.
+Dashboard: gráfico fixo de 24 horas, nível atual, máximo e limite crítico.
+O seletor de período está desabilitado, fixo em 24 horas.
+Não há botão para atualizar medições. O botão de exportação é apenas visual e está desabilitado.
+Informações do Dispositivo: valores fixos de hardware, firmware e última comunicação.
+Logs: três tabelas fixas, sem registrar ações atuais do navegador.
+Configuração: campos de 100 px/m e 270 cm, desabilitados para edição/salvamento.
+Recursos: cadastros fixos de ADM e Visitante; formulários de adicionar/remover
+continuam visíveis, porém desabilitados. Cadastros não controlam acesso ao site.
+
+5. ESTRUTURA DO JSON
+reference_time: término fixo de todos os períodos.
+measurements: lista de timestamp UTC e nivel_cm.
+images: identificador, horário, nível, índice e descrição dos quatro desenhos.
+settings: calibração e limite crítico.
+device: câmera, temperatura, tempos, contadores e estado de comunicação.
+users: identificador, nome, e-mail e perfil; não há senha ou hash neste conjunto.
+logs: processamento, acessos e alertas, em listas independentes.
+Os horários são convertidos para Brasília na tela; CSV conserva UTC.
+
+6. FUNÇÕES DE app.py
+initialize: cria o backend, recupera/cria sessão técnica e inicia Home; remove
+estados da antiga tela de login. main: monta menu, cabeçalho e página selecionada.
+O estado de navegação pode mudar, mas o conjunto de dados permanece o mesmo.
+
+7. FUNÇÕES DO SERVIÇO (services/mock_backend.py)
+DATA_FILE: caminho absoluto calculado a partir do módulo até static_data.json.
+__init__: lê JSON e define o horário de referência.
+open_local_session: cria token técnico sem registrar evento nos logs.
+current_user: valida token técnico; não autentica uma pessoa.
+_frame: produz DataFrame independente e converte timestamps para UTC.
+refresh: apenas valida sessão; mantido por compatibilidade, sem alterar dados.
+measurements: retorna cópia do recorte das 6/24/72/168 horas anteriores à referência.
+recent_images: retorna cópia dos quatro metadados e converte datas.
+settings: retorna cópia dos parâmetros fixos.
+device: retorna cópia dos indicadores e converte last_seen.
+logs: retorna cópia de uma das três tabelas; rejeita categoria desconhecida.
+list_users: retorna cópia dos cadastros fixos.
+save_settings, add_user e delete_user: rejeitam escrita com ValueError.
+Não há mais geração de série em execução, autenticação por senha ou CRUD ativo.
+Cópias nas leituras evitam que alterações acidentais feitas por uma página modifiquem
+o conjunto de referência carregado pelo serviço.
+
+8. FUNÇÕES DA INTERFACE
+ui/components.py:
+timestamp: formata datas para Brasília.
+table: prepara e apresenta tabelas; trata ausência de registros.
+style: aplica layout e responsividade.
+avatar: ícone reutilizável, atualmente não mostrado no cabeçalho.
+frame_image: desenha o canal a partir do nível e índice fixos.
+header: título, subtítulo e identificação da estação, sem perfil pessoal.
+csv_bytes: exporta DataFrame com UTF-8 BOM, sem índice.
+
+ui/views.py:
+home: monta galeria e cards.
+dashboard: gráfico SVG fixo, métricas, controles desabilitados e últimos registros.
+device_info: apresenta indicadores fixos.
+logs: apresenta as três abas.
+require_admin: valida apenas a sessão técnica; todas as sessões têm acesso integral.
+configuration: apresenta formulário de calibração desabilitado.
+resources: tabela de usuários e formulários desabilitados.
+VIEWS: mapeamento dos seis nomes de página para as funções.
+
+9. ALTERAR O CENÁRIO DA APRESENTAÇÃO
+Para trocar os valores deliberadamente, edite data/static_data.json com o servidor
+parado e reinicie. Preserve nomes das chaves, tipos e datas com fuso horário.
+Medições, logs, imagens, configurações e dispositivo são registros separados:
+ajuste os campos relacionados em conjunto para manter coerência na apresentação.
+A interface não modifica esse arquivo. Não é necessário Firebase para executar.
+
+10. EXECUTAR
+Dentro de monitoramento_enchentes_publicacao:
+.\.venv\Scripts\python.exe -m streamlit run app.py
+Após a atualização, pare o servidor com Ctrl+C e inicie novamente. O ambiente
+.venv foi preservado, mas não é incluído no ZIP de distribuição.
+
+11. TESTES E ARQUIVOS AUXILIARES
+Testes de serviço verificam igualdade entre instâncias, estabilidade após refresh,
+bloqueio de escrita, cópias de leitura e períodos fixos. Testes da interface
+verificam seis páginas, Home direta, recuperação da sessão e controles desabilitados.
+Execute: .\.venv\Scripts\python.exe -m unittest discover -s tests -v
+requirements.txt contém dependências; .streamlit/config.toml contém o tema;
+README.md resume a execução; docs/ contém orientações para integrações futuras.
+A publicação continua adiada. Esta versão não monitora situações reais.
+
+ATUALIZAÇÃO: PROTÓTIPO CONCEITUAL
+O gráfico é o arquivo assets/dashboard.svg, exibido por st.html, sem JavaScript,
+menu Show data, exportação PNG, zoom ou tela cheia do componente de gráficos.
+As tabelas usam st.table e não oferecem menus de exportação ou pesquisa.
+O seletor de período e o botão Exportar são desabilitados; não disparam ações.
+Não há geração de CSV na interface. csv_bytes permanece como utilitário não usado.
+O arquivo SVG é fixo e não se regenera ao editar o JSON: para alterar o cenário,
+atualize também esse desenho. Inclua assets/ e data/ ao distribuir o projeto.
