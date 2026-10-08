@@ -18,7 +18,7 @@ def show_image(client, row):
 
 def render(page, client, backend, token):
     if page == "Configuração":
-        st.info("Os limites utilizados pelo coletor são definidos em raspberry/config.json. A edição remota ainda não está disponível.")
+        remote_configuration(client, backend, token)
         return
     if page == "Recursos":
         from ui.views import resources
@@ -26,6 +26,38 @@ def render(page, client, backend, token):
         resources(backend, token)
         return
     live_data(page, client, backend, token)
+
+
+def remote_configuration(client, backend, token):
+    if backend.current_user(token)["role"] != "ADM":
+        raise PermissionError("Acesso não permitido")
+    st.subheader("Configuração do coletor")
+    st.caption("Os valores são salvos na Raspberry. O limite será usado nas próximas medições; registros anteriores permanecem iguais.")
+    key = "remote_config:" + client.endpoint + ":" + client.device
+    if st.button("Recarregar configuração"):
+        st.session_state.pop(key, None)
+        for field in ("interval", "limit"):
+            st.session_state.pop(key + field, None)
+    try:
+        if key not in st.session_state:
+            st.session_state[key] = client.configuration()
+        settings = st.session_state[key]
+        st.caption(f"Dispositivo: {client.device} · Histerese: {settings['hysteresis_cm']} cm")
+        with st.form("remote_configuration"):
+            interval = st.number_input("Intervalo de coleta (segundos)", min_value=1.0, max_value=86400.0, value=float(settings["interval_seconds"]), key=key + "interval")
+            limit = st.number_input("Limite crítico (cm)", min_value=0.01, max_value=100000.0, value=float(settings["critical_level_cm"]), key=key + "limit")
+            submitted = st.form_submit_button("Salvar no coletor")
+        if submitted:
+            if limit <= settings["hysteresis_cm"]:
+                st.error("O limite crítico deve ser maior que a histerese.")
+                return
+            backend._admin(token)
+            saved = client.save_configuration(settings["revision"], interval, limit)
+            st.session_state[key] = saved
+            st.success("Configuração salva na Raspberry. O coletor ativo a utiliza nas próximas medições; salvar não inicia um coletor parado.")
+        st.caption("O coletor verifica mudanças durante a espera entre ciclos. Envios em andamento podem atrasar a aplicação. Sem confirmação de execução remota nesta versão.")
+    except ValueError as exc:
+        st.error(str(exc))
 
 
 @st.fragment(run_every="10s")

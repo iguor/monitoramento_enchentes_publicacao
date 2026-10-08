@@ -241,3 +241,7 @@ no boot. O painel conectado atualiza as páginas de dados a cada 10 segundos.
 
 Consulte o [guia de operação](docs/OPERACAO.md) para usar o menu da Raspberry e o atalho
 Abrir painel.cmd no Windows.
+
+
+Configuração remota: intervalo e limite crítico podem ser salvos no coletor
+pelo painel conectado (ADM). Consulte docs/CONFIGURACAO_REMOTA.md.

@@ -8,11 +8,21 @@ import signal
 import sqlite3
 import threading
 import uuid
+import time
 
 from configuration import load_config
 from source import level_for, make_image
 from storage import Storage
 from sync import synchronize
+
+
+def reload_controls(config, path, interval_override=None):
+    """Recarrega só controles; identidade, armazenamento e endereço exigem reinício."""
+    updated = load_config(path)
+    config["critical_level_cm"] = updated["critical_level_cm"]
+    config["hysteresis_cm"] = updated["hysteresis_cm"]
+    if interval_override is None:
+        config["interval_seconds"] = updated["interval_seconds"]
 
 
 def collect(config, store):
@@ -79,6 +89,10 @@ def main():
         logging.info("Dispositivo %s | origem synthetic | cenário %s | API %s", config["device_id"], config["scenario"], config.get("api_url") or "desativada")
         while not stop.is_set():
             try:
+                try:
+                    reload_controls(config, args.config, args.interval)
+                except (OSError, ValueError):
+                    logging.warning("Configuração inválida ou indisponível; mantendo últimos valores válidos")
                 reading, alert = collect(config, store)
                 logging.info("Nível %.1f cm | imagem %s | novo alerta: %s", reading["nivel_cm"], reading["image_path"], alert)
                 logging.info("Registros enviados: %s", synchronize(config, store))
@@ -88,7 +102,16 @@ def main():
                     return 1
             if args.once:
                 break
-            stop.wait(config["interval_seconds"])
+            finished = time.monotonic()
+            while not stop.is_set():
+                try:
+                    reload_controls(config, args.config, args.interval)
+                except (OSError, ValueError):
+                    pass
+                remaining = config["interval_seconds"] - (time.monotonic() - finished)
+                if remaining <= 0:
+                    break
+                stop.wait(min(2, remaining))
     finally:
         store.close()
     return 0

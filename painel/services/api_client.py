@@ -1,7 +1,9 @@
 """Leitura da API local via túnel SSH; sem substituição silenciosa por mock."""
 import json
 from urllib.parse import urlencode, urlsplit
-from urllib.request import urlopen
+from urllib.request import urlopen, Request
+from urllib.error import HTTPError
+from pathlib import Path
 
 
 class ApiClient:
@@ -24,3 +26,26 @@ class ApiClient:
     def image(self, identifier):
         with urlopen(self.endpoint + "/image?" + urlencode({"device_id": self.device, "id": identifier}), timeout=10) as response:
             return response.read(1_000_001)
+
+    def configuration(self):
+        return self._configuration_request(Request(self.endpoint + "/configuration?" + urlencode({"device_id": self.device})))
+
+    def save_configuration(self, revision, interval, limit):
+        token_path = Path(__file__).resolve().parents[2] / "runtime/api-token.txt"
+        try:
+            token = token_path.read_text().strip()
+        except OSError as exc:
+            raise ValueError("Instale a chave de controle conforme docs/CONFIGURACAO_REMOTA.md.") from exc
+        payload = dict(device_id=self.device, revision=revision, interval_seconds=interval, critical_level_cm=limit)
+        request = Request(self.endpoint + "/configuration", method="PUT", data=json.dumps(payload).encode(), headers={"Content-Type":"application/json", "Authorization":"Bearer " + token})
+        return self._configuration_request(request)
+
+    def _configuration_request(self, request):
+        try:
+            with urlopen(request, timeout=10) as response:
+                return json.load(response)
+        except HTTPError as exc:
+            messages = {403:"Chave de controle inválida ou ausente.", 409:"A configuração mudou. Clique em Recarregar configuração antes de salvar.", 404:"Dispositivo ou configuração remota não encontrado. Atualize a API."}
+            raise ValueError(messages.get(exc.code, "Não foi possível ler ou salvar. Verifique os valores, a histerese e a API.")) from exc
+        except (OSError, ValueError) as exc:
+            raise ConnectionError("API indisponível") from exc

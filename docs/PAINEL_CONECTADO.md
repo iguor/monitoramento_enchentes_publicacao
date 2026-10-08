@@ -52,8 +52,7 @@ As páginas de dados consultam a API automaticamente a cada 10 segundos.
 
 Informações do Dispositivo apresenta a última medição; não inventa temperatura,
 estado de câmera ou tempo de resposta. A API online não confirma que o coletor está
-ativo. Configuração orienta editar raspberry/config.json, pois a edição remota
-não foi implementada. Recursos continua gerenciando apenas contas da sessão.
+ativo. Configuração permite editar intervalo e limite conforme CONFIGURACAO_REMOTA.md. Recursos continua gerenciando apenas contas da sessão.
 
 A consulta traz no máximo 10.000 registros recentes por dispositivo. O painel avisa
 quando há truncamento; filtros e CSV aplicam-se somente aos registros carregados.

@@ -10,6 +10,8 @@ import math
 from pathlib import Path
 import re
 import sqlite3
+import secrets
+from config_store import ConfigStore, ConflictError
 from urllib.parse import urlsplit, parse_qs
 
 MAX_BODY = 2_000_000
@@ -49,9 +51,10 @@ def validate(data):
     return image
 
 
-def create_server(database, port=8000):
+def create_server(database, port=8000, config_path=None):
     database = Path(database)
     database.parent.mkdir(parents=True, exist_ok=True)
+    config_store = ConfigStore(config_path, database.parent / "control-token.txt") if config_path is not None else None
     with connection(database) as db:
         db.execute("""CREATE TABLE IF NOT EXISTS received (
             device_id TEXT, id TEXT, payload TEXT NOT NULL, digest TEXT NOT NULL,
@@ -73,6 +76,16 @@ def create_server(database, port=8000):
         def do_GET(self):
             url = urlsplit(self.path)
             query = parse_qs(url.query)
+            if url.path == "/configuration":
+                if config_store is None:
+                    return self.reply(503, {"error": "Configuração remota não habilitada nesta API"})
+                try:
+                    settings = config_store.public()
+                    if query.get("device_id", [""])[0] != settings["device_id"]:
+                        return self.reply(404, {"error": "Dispositivo não encontrado"})
+                    return self.reply(200, settings)
+                except (OSError, ValueError, KeyError):
+                    return self.reply(503, {"error": "Configuração local indisponível"})
             if url.path == "/readings":
                 device = query.get("device_id", ["pi-001"])[0]
                 with connection(database) as db:
@@ -94,6 +107,27 @@ def create_server(database, port=8000):
             with connection(database) as db:
                 count = db.execute("SELECT COUNT(*) FROM received").fetchone()[0]
             self.reply(200, {"status": "ok", "received": count})
+
+        def do_PUT(self):
+            if self.path != "/configuration" or config_store is None:
+                return self.reply(404, {"error": "Configuração remota indisponível"})
+            if not secrets.compare_digest(self.headers.get("Authorization", ""), "Bearer " + config_store.token):
+                return self.reply(403, {"error": "Chave de controle ausente ou inválida"})
+            try:
+                size = int(self.headers.get("Content-Length", "0"))
+                if not 0 < size <= 4096:
+                    return self.reply(413, {"error": "Tamanho inválido"})
+                change = json.loads(self.rfile.read(size))
+                if not isinstance(change, dict):
+                    raise ValueError("Objeto JSON esperado")
+                result = config_store.update(change)
+                return self.reply(200, result)
+            except ConflictError as exc:
+                return self.reply(409, {"error": str(exc)})
+            except (ValueError, KeyError, TypeError) as exc:
+                return self.reply(400, {"error": str(exc)})
+            except OSError:
+                return self.reply(503, {"error": "Não foi possível salvar a configuração"})
 
         def do_POST(self):
             if self.path != "/readings":
@@ -125,8 +159,9 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--port", type=int, default=8000)
     parser.add_argument("--database", type=Path, default=Path(__file__).parent / "runtime/received.sqlite3")
+    parser.add_argument("--config", type=Path, default=Path(__file__).resolve().parents[1] / "raspberry/config.json")
     args = parser.parse_args()
-    server = create_server(args.database, args.port)
+    server = create_server(args.database, args.port, args.config)
     print(f"API local: http://127.0.0.1:{server.server_port}", flush=True)
     try:
         server.serve_forever()

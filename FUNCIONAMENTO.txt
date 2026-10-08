@@ -164,3 +164,7 @@ deploy/controle.py oferece menu de controle dos serviços systemd na Raspberry.
 Abrir painel.cmd executa deploy/windows/painel.ps1 para iniciar túnel e painel
 no Windows, com configuração local e encerramento por Enter.
 Consulte docs/OPERACAO.md para pré-requisitos e instruções.
+
+
+Configuração remota: intervalo e limite crítico podem ser salvos no coletor
+pelo painel conectado (ADM). Consulte docs/CONFIGURACAO_REMOTA.md.
