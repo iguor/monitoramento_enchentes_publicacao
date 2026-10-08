@@ -1,4 +1,2 @@
-streamlit>=1.49,<2
-pandas>=2.2,<3
-Pillow>=10,<13
-tzdata>=2024.1
+# Dependências do painel; mantém a instalação e publicação pela raiz.
+-r painel/requirements.txt

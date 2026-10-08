@@ -1,8 +1,8 @@
 # Substituir os mocks pelo Firebase
 
 Esta entrega mantém a integração real deliberadamente desativada. Procure comentários
-`FIREBASE:` em `services/mock_backend.py`. Crie um adaptador com os mesmos métodos e
-substitua a instanciação de `MockBackend` em `app.py` quando a infraestrutura estiver pronta.
+`FIREBASE:` em `painel/services/mock_backend.py`. Crie um adaptador com os mesmos métodos e
+substitua a instanciação de `MockBackend` em `painel/app.py` quando a infraestrutura estiver pronta.
 
 ## Autenticação e autorização
 

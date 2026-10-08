@@ -1,7 +1,11 @@
-# Verificação da restauração funcional
+# Verificação da reorganização — 07/10/2026
 
-07/10/2026: seis testes passaram com unittest e Streamlit AppTest.
-Cobertura: login e logout, ADM/Visitante, seis páginas, controles ativos,
-calibração, cadastro/remoção, confirmação, revogação, CSV, filtros e refresh
-com relógio controlado. Firebase, câmera e notificações reais não foram testados
-porque não estão integrados. Testes executados em work/venv, preservando .venv.
+Seis testes existentes passaram após mover o código para painel/: login,
+perfis, seis páginas, configurações, usuários, filtro, CSV e atualização.
+
+A entrada app.py da raiz também foi verificada com AppTest: login ADM e
+menu com seis páginas. Testes executados com o ambiente auxiliar work/venv;
+o ambiente .venv do usuário foi preservado, sem reparo ou reinstalação.
+
+Não foi realizada publicação, commit ou push. Raspberry e backend ainda
+são pastas reservadas, não componentes implementados.

@@ -5,7 +5,8 @@ Atualizado em 07/10/2026
 Foram restauradas as funcionalidades do painel original: login, logout,
 perfis ADM/Visitante, seis páginas, gráfico interativo, seleção de período,
 exportação CSV, atualização manual, calibração e cadastro/remoção de usuários.
-Esta versão substitui o protótipo estático. Não foi publicada na internet.
+Esta versão substitui o protótipo estático. O código é versionado no GitHub;
+a disponibilidade de uma implantação pública não foi verificada nesta reorganização.
 Firebase e hardware permanecem simulados; não há notificações reais.
 Os avisos de demonstração não foram recolocados nas telas, mas esta documentação
 explicita a origem dos dados e os limites da implementação.
@@ -39,7 +40,7 @@ Remoção exige confirmação. A própria conta e administradores são protegido
 A remoção invalida tokens existentes da conta. Não há edição de contas.
 
 4. ORIGEM E ARMAZENAMENTO
-services/mock_backend.py mantém uma instância de MockBackend na memória,
+painel/services/mock_backend.py mantém uma instância de MockBackend na memória,
 em st.session_state.backend. Não grava banco, JSON, SQLite ou arquivos de captura.
 _users guarda perfis, salts aleatórios e hashes PBKDF2 das senhas.
 _sessions associa tokens locais a usuários. _access guarda ações da sessão.
@@ -56,7 +57,7 @@ funções seno para gerar uma série plausível, não por um dispositivo real.
 Temperatura, estado da câmera/banco e vários contadores continuam valores fixos.
 A mensagem de banco online é devolvida pelo mock; não verifica rede ou Firebase.
 
-Os arquivos data/static_data.json e assets/dashboard.svg foram preservados como
+Os arquivos painel/data/static_data.json e painel/assets/dashboard.svg foram preservados como
 referência da versão estática, mas NÃO são mais usados pelo painel restaurado.
 Dados mantidos na sessão sobrevivem a reexecuções e ao botão Sair na mesma sessão.
 Recarregar a aba, perder a sessão ou reiniciar o servidor pode descartá-los.
@@ -65,20 +66,20 @@ Para testar uma conta criada, saia e entre na mesma sessão, sem recarregar a ab
 
 5. IMAGENS
 recent_images retorna metadados das quatro últimas medições.
-frame_image, em ui/components.py, desenha cada cena com Pillow em memória,
+frame_image, em painel/ui/components.py, desenha cada cena com Pillow em memória,
 a partir do nível informado. Não são fotos da câmera nem arquivos do Storage.
 O avatar é um desenho padrão, com cache, e não uma foto individual enviada.
 As imagens permanecem ilustrativas mesmo com os controles funcionando.
 
 6. CÓDIGO E FUNÇÕES
-app.py:
+painel/app.py:
 initialize: prepara serviço e estados de login; invalida estado da versão anterior.
 clear_session: limpa estado da interface e autenticação, preservando backend.
 login: formulário, autenticação e mensagens de erro/sucesso.
 main: controla autenticação, páginas permitidas, sidebar, cabeçalho e erros.
 VERSION impede reutilizar a sessão técnica da antiga versão aberta sem login.
 
-services/mock_backend.py:
+painel/services/mock_backend.py:
 utcnow: data/hora UTC; password_hash: PBKDF2-HMAC-SHA256, 120.000 iterações.
 __init__: cria contas, configurações, histórico e alertas iniciais.
 _create: monta cadastro interno; _public: remove hashes/salts da resposta.
@@ -93,12 +94,12 @@ device: indicadores; logs: tabelas de acesso, processamento e alertas.
 list_users: lista perfis públicos para ADM; add_user: valida e cria conta;
 delete_user: protege administradores, remove visitante e revoga seus tokens.
 
-ui/components.py:
+painel/ui/components.py:
 timestamp: formata em Brasília; table: tabela interativa e tratamento de vazios;
 style: aparência; avatar: desenho padrão; frame_image: imagem ilustrativa;
 header: título e perfil; csv_bytes: conversão para download CSV.
 
-ui/views.py:
+painel/ui/views.py:
 home, dashboard, device_info, logs, configuration e resources montam as páginas.
 require_admin valida acesso às páginas restritas. VIEWS associa menu a funções.
 Os botões, formulários e seletor não estão mais desabilitados.
@@ -127,4 +128,19 @@ com um interpretador Python disponível antes de executar.
 Testes cobrem login válido/inválido, saída, perfis, seis páginas, bloqueio de
 escritas de visitantes, filtro, CSV, atualização com relógio controlado,
 calibração, cadastro, confirmação de remoção e revogação de tokens.
-Execute: .\.venv\Scripts\python.exe -m unittest discover -s tests -v
+Na raiz, execute no PowerShell:
+Push-Location painel
+..\.venv\Scripts\python.exe -m unittest discover -s tests -v
+Pop-Location
+
+
+10. ORGANIZAÇÃO DO REPOSITÓRIO
+O código do painel está em painel/. O app.py da raiz encaminha a execução para
+painel/app.py, preservando o comando de inicialização e o caminho de publicação.
+requirements.txt da raiz inclui painel/requirements.txt. A configuração
+.streamlit permanece na raiz; inicie o painel pela raiz para utilizá-la.
+A .venv local foi preservada na raiz e não é enviada ao GitHub.
+raspberry/ e backend/ contêm apenas documentação do trabalho futuro. Não há
+captura, API nem comunicação com o dispositivo implementadas nessas pastas.
+Os testes estão em painel/tests/. docs/ continua reunindo as orientações gerais.
+Arquivos de execução futuros devem ficar em runtime/ e não ser versionados.

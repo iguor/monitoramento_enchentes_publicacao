@@ -3,3 +3,27 @@ __pycache__/
 .streamlit/secrets.toml
 *service-account*.json
 *.pyc
+
+# Ambientes, configurações locais e credenciais
+venv/
+.env
+.env.*
+!.env.example
+*firebase-adminsdk*.json
+
+# Dados gerados durante a execução (preserva os exemplos versionados)
+runtime/
+*.db
+*.db-*
+*.sqlite
+*.sqlite-*
+*.sqlite3
+*.sqlite3-*
+*.log
+
+# Ferramentas de teste e sistema operacional
+.pytest_cache/
+.coverage
+htmlcov/
+.DS_Store
+Thumbs.db
