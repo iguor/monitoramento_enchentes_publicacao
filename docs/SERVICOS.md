@@ -86,3 +86,8 @@ consecutivas do painel apresentarão a mesma medição. Imagens e bancos continu
 sem limpeza automática; acompanhe o espaço do cartão.
 
 Referência: https://manpages.debian.org/trixie/systemd/systemd.service.5.en.html
+
+## Atalhos de operação
+
+Consulte o [guia de operação](OPERACAO.md) para usar o menu da Raspberry e o atalho
+Abrir painel.cmd no Windows.

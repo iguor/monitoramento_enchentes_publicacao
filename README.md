@@ -236,3 +236,8 @@ dados locais acima descrevem o modo padrão, sem MONITORAMENTO_API_URL.
 
 Consulte [Serviços da Raspberry](docs/SERVICOS.md) para iniciar a API e o coletor
 no boot. O painel conectado atualiza as páginas de dados a cada 10 segundos.
+
+## Atalhos de operação
+
+Consulte o [guia de operação](docs/OPERACAO.md) para usar o menu da Raspberry e o atalho
+Abrir painel.cmd no Windows.

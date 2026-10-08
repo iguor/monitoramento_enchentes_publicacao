@@ -1,0 +1,7 @@
+{
+  "ssh_target": "igornathan@raspberrypi4",
+  "local_api_port": 8001,
+  "remote_api_port": 8000,
+  "panel_port": 8501,
+  "device_id": "pi-001"
+}

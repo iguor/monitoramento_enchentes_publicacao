@@ -157,3 +157,10 @@ Configuração remota e telemetria de hardware não estão disponíveis.
 Não há fallback para o mock em caso de falha da API.
 Consulte docs/PAINEL_CONECTADO.md para instalação e limitações.
 As descrições anteriores das telas e dados aplicam-se ao modo padrão independente.
+
+
+12. ATALHOS DE OPERAÇÃO
+deploy/controle.py oferece menu de controle dos serviços systemd na Raspberry.
+Abrir painel.cmd executa deploy/windows/painel.ps1 para iniciar túnel e painel
+no Windows, com configuração local e encerramento por Enter.
+Consulte docs/OPERACAO.md para pré-requisitos e instruções.

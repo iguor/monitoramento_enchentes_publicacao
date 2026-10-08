@@ -27,3 +27,6 @@ runtime/
 htmlcov/
 .DS_Store
 Thumbs.db
+
+# Configuração pessoal do atalho Windows
+deploy/windows/config.local.json
