@@ -56,7 +56,7 @@ class ConnectedTests(unittest.TestCase):
 
     def test_configuration_form(self):
         settings=dict(device_id="pi-001",interval_seconds=120,critical_level_cm=270,hysteresis_cm=10,revision="v1")
-        with patch.dict(os.environ,{"MONITORAMENTO_API_URL":"http://127.0.0.1:8001"}), patch("services.api_client.ApiClient.readings",return_value={"readings":[]}), patch("services.api_client.ApiClient.configuration",return_value=settings), patch("services.api_client.ApiClient.save_configuration",return_value=dict(settings,interval_seconds=5,critical_level_cm=300,revision="v2")) as save:
+        with patch("services.api_client.ApiClient.heartbeat",return_value={"heartbeat":None,"active":False}), patch.dict(os.environ,{"MONITORAMENTO_API_URL":"http://127.0.0.1:8001"}), patch("services.api_client.ApiClient.readings",return_value={"readings":[]}), patch("services.api_client.ApiClient.configuration",return_value=settings), patch("services.api_client.ApiClient.save_configuration",return_value=dict(settings,interval_seconds=5,critical_level_cm=300,revision="v2")) as save:
             app=AppTest.from_file(str(ROOT/"app.py"),default_timeout=30).run()
             app.text_input[0].set_value("adm@demo.com")
             app.text_input[1].set_value("Adm@12345")

@@ -2,7 +2,7 @@
 from contextlib import contextmanager
 import argparse
 import base64
-from datetime import datetime
+from datetime import datetime, timezone
 import hashlib
 from http.server import BaseHTTPRequestHandler, HTTPServer
 import json
@@ -56,6 +56,7 @@ def create_server(database, port=8000, config_path=None):
     database.parent.mkdir(parents=True, exist_ok=True)
     config_store = ConfigStore(config_path, database.parent / "control-token.txt") if config_path is not None else None
     with connection(database) as db:
+        db.execute("CREATE TABLE IF NOT EXISTS heartbeats (device_id TEXT PRIMARY KEY, received_at TEXT NOT NULL, payload TEXT NOT NULL)")
         db.execute("""CREATE TABLE IF NOT EXISTS received (
             device_id TEXT, id TEXT, payload TEXT NOT NULL, digest TEXT NOT NULL,
             image BLOB NOT NULL, PRIMARY KEY(device_id,id))""")
@@ -76,6 +77,13 @@ def create_server(database, port=8000, config_path=None):
         def do_GET(self):
             url = urlsplit(self.path)
             query = parse_qs(url.query)
+            if url.path == "/heartbeat":
+                with connection(database) as db:
+                    row = db.execute("SELECT received_at,payload FROM heartbeats WHERE device_id=?", (query.get("device_id", [""])[0],)).fetchone()
+                if row is None:
+                    return self.reply(200, {"heartbeat": None, "active": False})
+                age = max(0, (datetime.now(timezone.utc)-datetime.fromisoformat(row[0])).total_seconds())
+                return self.reply(200, {"heartbeat":json.loads(row[1]), "received_at":row[0], "age_seconds":age, "active":age <= 35})
             if url.path == "/configuration":
                 if config_store is None:
                     return self.reply(503, {"error": "Configuração remota não habilitada nesta API"})
@@ -130,6 +138,34 @@ def create_server(database, port=8000, config_path=None):
                 return self.reply(503, {"error": "Não foi possível salvar a configuração"})
 
         def do_POST(self):
+            if self.path == "/heartbeat":
+                if config_store is None or not secrets.compare_digest(self.headers.get("Authorization", ""), "Bearer " + config_store.token):
+                    return self.reply(403, {"error":"Sinal não autorizado"})
+                try:
+                    size = int(self.headers.get("Content-Length", "0"))
+                    if not 0 < size <= 4096:
+                        raise ValueError("Tamanho inválido")
+                    data = json.loads(self.rfile.read(size))
+                    if not isinstance(data, dict) or data["device_id"] != config_store.public()["device_id"]:
+                        raise ValueError("Dispositivo inválido")
+                    for field in ("interval_seconds", "critical_level_cm", "hysteresis_cm"):
+                        value = data[field]
+                        if isinstance(value,bool) or not isinstance(value,(int,float)) or not math.isfinite(value) or value < 0:
+                            raise ValueError("Valor inválido")
+                    if type(data["pending"]) is not int or data["pending"] < 0:
+                        raise ValueError("Fila inválida")
+                    if datetime.fromisoformat(data["sampled_at"]).tzinfo is None:
+                        raise ValueError("Horário inválido")
+                    temp = data["cpu_c"]
+                    if temp is not None and (isinstance(temp,bool) or not isinstance(temp,(float,int)) or not math.isfinite(temp) or not -40 <= temp <= 150):
+                        raise ValueError("Temperatura inválida")
+                    with connection(database) as db:
+                        db.execute("INSERT INTO heartbeats VALUES (?,?,?) ON CONFLICT(device_id) DO UPDATE SET received_at=excluded.received_at,payload=excluded.payload", (data["device_id"],datetime.now(timezone.utc).isoformat(),json.dumps(data,allow_nan=False)))
+                    return self.reply(200, {"accepted":True})
+                except (ValueError, KeyError, TypeError):
+                    return self.reply(400, {"error":"Sinal inválido"})
+                except (OSError, sqlite3.Error):
+                    return self.reply(503, {"error":"Telemetria indisponível"})
             if self.path != "/readings":
                 return self.reply(404, {"error": "Rota inexistente"})
             try:

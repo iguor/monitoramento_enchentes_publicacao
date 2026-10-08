@@ -14,6 +14,7 @@ from configuration import load_config
 from source import level_for, make_image
 from storage import Storage
 from sync import synchronize
+from heartbeat import Heartbeat
 
 
 def reload_controls(config, path, interval_override=None):
@@ -77,6 +78,7 @@ def main():
         parser.exit(1, f"Não foi possível iniciar: {exc}\n")
 
     stop = threading.Event()
+    heartbeat = None
     for sig in (signal.SIGINT, signal.SIGTERM):
         signal.signal(sig, lambda *_: stop.set())
     try:
@@ -87,15 +89,23 @@ def main():
             print({"enviados": synchronize(config, store), **store.summary()})
             return 0
         logging.info("Dispositivo %s | origem synthetic | cenário %s | API %s", config["device_id"], config["scenario"], config.get("api_url") or "desativada")
+        if not args.once:
+            heartbeat = Heartbeat(Path(__file__).resolve().parents[1] / "backend/runtime/control-token.txt")
+            heartbeat.update(config, store.summary()["envios_pendentes"])
+            heartbeat.start()
         while not stop.is_set():
             try:
                 try:
                     reload_controls(config, args.config, args.interval)
                 except (OSError, ValueError):
                     logging.warning("Configuração inválida ou indisponível; mantendo últimos valores válidos")
+                if heartbeat:
+                    heartbeat.update(config, store.summary()["envios_pendentes"])
                 reading, alert = collect(config, store)
                 logging.info("Nível %.1f cm | imagem %s | novo alerta: %s", reading["nivel_cm"], reading["image_path"], alert)
                 logging.info("Registros enviados: %s", synchronize(config, store))
+                if heartbeat:
+                    heartbeat.update(config, store.summary()["envios_pendentes"])
             except (OSError, sqlite3.Error):
                 logging.exception("Falha no ciclo; nova tentativa após o intervalo")
                 if args.once:
@@ -108,11 +118,15 @@ def main():
                     reload_controls(config, args.config, args.interval)
                 except (OSError, ValueError):
                     pass
+                if heartbeat:
+                    heartbeat.update(config, store.summary()["envios_pendentes"])
                 remaining = config["interval_seconds"] - (time.monotonic() - finished)
                 if remaining <= 0:
                     break
                 stop.wait(min(2, remaining))
     finally:
+        if heartbeat:
+            heartbeat.close()
         store.close()
     return 0
 

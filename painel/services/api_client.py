@@ -30,6 +30,9 @@ class ApiClient:
     def configuration(self):
         return self._configuration_request(Request(self.endpoint + "/configuration?" + urlencode({"device_id": self.device})))
 
+    def heartbeat(self):
+        return self._configuration_request(Request(self.endpoint + "/heartbeat?" + urlencode({"device_id": self.device})))
+
     def save_configuration(self, revision, interval, limit):
         token_path = Path(__file__).resolve().parents[2] / "runtime/api-token.txt"
         try:

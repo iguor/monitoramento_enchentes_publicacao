@@ -245,3 +245,7 @@ Abrir painel.cmd no Windows.
 
 Configuração remota: intervalo e limite crítico podem ser salvos no coletor
 pelo painel conectado (ADM). Consulte docs/CONFIGURACAO_REMOTA.md.
+
+
+Telemetria do coletor: sinal de atividade, parâmetros carregados, fila pendente
+e temperatura disponíveis no modo conectado. Consulte docs/TELEMETRIA.md.

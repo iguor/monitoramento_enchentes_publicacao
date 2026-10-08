@@ -51,7 +51,7 @@ os serviços fornecidos não usam esse argumento.
 Histerese e estado do alerta são preservados. Histórico e limites de registros
 anteriores não são recalculados. Identidade, destino da API, pasta de armazenamento
 e cenário não são alterados remotamente. A calibração pixel/metro ainda não está
-implementada no coletor. Não há confirmação por heartbeat nesta etapa.
+implementada no coletor. A confirmação dos parâmetros carregados agora é feita por heartbeat; consulte TELEMETRIA.md.
 
 Visitantes não veem o formulário e não podem executá-lo. A API exige a chave de
 controle para escrita; ela confia no painel como cliente autorizado. A autenticação

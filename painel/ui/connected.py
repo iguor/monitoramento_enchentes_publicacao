@@ -55,9 +55,46 @@ def remote_configuration(client, backend, token):
             saved = client.save_configuration(settings["revision"], interval, limit)
             st.session_state[key] = saved
             st.success("Configuração salva na Raspberry. O coletor ativo a utiliza nas próximas medições; salvar não inicia um coletor parado.")
-        st.caption("O coletor verifica mudanças durante a espera entre ciclos. Envios em andamento podem atrasar a aplicação. Sem confirmação de execução remota nesta versão.")
+        configuration_status(client)
     except ValueError as exc:
         st.error(str(exc))
+
+
+@st.fragment(run_every="10s")
+def configuration_status(client):
+    try:
+        report = client.heartbeat()
+        desired = client.configuration()
+        applied = report.get("heartbeat")
+        if not applied or not report["active"]:
+            st.warning("Sem confirmação recente do coletor. Configuração salva não significa configuração aplicada.")
+        elif all(applied[k] == desired[k] for k in ("interval_seconds", "critical_level_cm", "hysteresis_cm")):
+            st.success("O coletor informou que carregou os valores salvos.")
+            st.caption("Confirmação de parâmetros em uso, não de uma nova medição. Último contato: " + timestamp(pd.Timestamp(report["received_at"])))
+        else:
+            st.info("Aguardando o coletor informar os novos valores.")
+    except (OSError, ValueError):
+        st.warning("Não foi possível consultar a confirmação do coletor.")
+
+
+def device_status(client):
+    report = client.heartbeat()
+    st.success("API acessível")
+    beat = report.get("heartbeat")
+    if not beat:
+        st.info("Nenhum sinal de atividade recebido. Atualize e inicie o coletor.")
+        return
+    if report["active"]:
+        st.success("Coletor com comunicação recente")
+    else:
+        st.warning("Coletor sem comunicação recente (mais de 35 segundos). Os valores abaixo são do último contato.")
+    st.caption("Último contato com a API: " + timestamp(pd.Timestamp(report["received_at"])))
+    a,b,c = st.columns(3)
+    a.metric("Intervalo informado", f"{beat['interval_seconds']:g} s")
+    b.metric("Limite informado", f"{beat['critical_level_cm']:g} cm")
+    c.metric("Registros pendentes", beat["pending"])
+    st.metric("Temperatura do processador", "Indisponível" if beat["cpu_c"] is None else f"{beat['cpu_c']:.1f} °C")
+    st.caption("Fila e parâmetros observados em " + timestamp(pd.Timestamp(beat["sampled_at"])) + ". Durante um envio longo, esses valores podem ainda refletir o início do ciclo.")
 
 
 @st.fragment(run_every="10s")
@@ -75,6 +112,11 @@ def live_data(page, client, backend, token):
 def render_data(page, client, backend, token):
     st.caption("Atualização automática a cada 10 segundos enquanto esta página estiver aberta.")
     st.button("Atualizar dados")
+    if page in ("Home", "Informações do Dispositivo"):
+        device_status(client)
+    if page == "Informações do Dispositivo":
+        st.caption("Câmera e tempo de resposta do hardware ainda não são medidos. O sinal de atividade confirma comunicação, não sucesso na coleta.")
+        return
     data = client.readings()
     st.caption(f"Fonte: API · dispositivo {client.device} · leituras de teste enviadas pelo coletor")
     if data.get("truncated"):
