@@ -1,0 +1,9 @@
+{
+  "device_id": "pi-001",
+  "interval_seconds": 120,
+  "scenario": "subida",
+  "critical_level_cm": 270,
+  "hysteresis_cm": 10,
+  "runtime_dir": "runtime",
+  "api_url": ""
+}

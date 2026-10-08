@@ -140,7 +140,9 @@ painel/app.py, preservando o comando de inicialização e o caminho de publicaç
 requirements.txt da raiz inclui painel/requirements.txt. A configuração
 .streamlit permanece na raiz; inicie o painel pela raiz para utilizá-la.
 A .venv local foi preservada na raiz e não é enviada ao GitHub.
-raspberry/ e backend/ contêm apenas documentação do trabalho futuro. Não há
-captura, API nem comunicação com o dispositivo implementadas nessas pastas.
+raspberry/ contém o coletor sintético com SQLite, documentado em raspberry/README.md.
+backend/ contém a API local de recebimento, documentada em backend/README.md.
+O coletor pode enviar medições e imagens com confirmação e novas tentativas.
+Ainda não há integração do coletor com o painel nem Firebase real.
 Os testes estão em painel/tests/. docs/ continua reunindo as orientações gerais.
 Arquivos de execução futuros devem ficar em runtime/ e não ser versionados.

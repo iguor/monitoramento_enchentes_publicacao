@@ -1,0 +1,33 @@
+"""Configuração independente do diretório de onde o comando foi chamado."""
+import json
+import math
+from pathlib import Path
+
+
+def load_config(path):
+    path = Path(path).resolve()
+    data = json.loads(path.read_text(encoding="utf-8"))
+    if not isinstance(data.get("device_id"), str) or not data["device_id"].strip():
+        raise ValueError("device_id deve ser um texto não vazio")
+    for name in ("interval_seconds", "critical_level_cm", "hysteresis_cm"):
+        value = data.get(name)
+        if isinstance(value, bool) or not isinstance(value, (float, int)) or not math.isfinite(value):
+            raise ValueError(f"{name} deve ser um número finito")
+    if data["interval_seconds"] <= 0 or data["critical_level_cm"] <= 0:
+        raise ValueError("Intervalo e limite devem ser positivos")
+    if not 0 <= data["hysteresis_cm"] < data["critical_level_cm"]:
+        raise ValueError("Histerese deve ser não negativa e menor que o limite")
+    if data.get("scenario") not in ("normal", "subida", "transbordamento"):
+        raise ValueError("Cenário inválido")
+    if not isinstance(data.get("runtime_dir"), str) or not data["runtime_dir"].strip():
+        raise ValueError("runtime_dir deve indicar uma pasta")
+    data["runtime_dir"] = (path.parent / data["runtime_dir"]).resolve()
+    endpoint = data.get("api_url", "")
+    if not isinstance(endpoint, str):
+        raise ValueError("api_url deve ser texto")
+    if endpoint:
+        from urllib.parse import urlsplit
+        parsed = urlsplit(endpoint)
+        if parsed.scheme != "http" or parsed.hostname not in ("127.0.0.1", "localhost") or parsed.path not in ("", "/") or parsed.query or parsed.fragment or parsed.username:
+            raise ValueError("Use uma API HTTP local via 127.0.0.1 ou localhost; acesso remoto por túnel SSH")
+    return data

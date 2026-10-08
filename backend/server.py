@@ -1,0 +1,117 @@
+"""Receptor HTTP local de protótipo. Use túnel SSH para acesso remoto."""
+from contextlib import contextmanager
+import argparse
+import base64
+from datetime import datetime
+import hashlib
+from http.server import BaseHTTPRequestHandler, HTTPServer
+import json
+import math
+from pathlib import Path
+import re
+import sqlite3
+
+MAX_BODY = 2_000_000
+
+
+@contextmanager
+def connection(path):
+    db = sqlite3.connect(path)
+    try:
+        with db:
+            yield db
+    finally:
+        db.close()
+
+
+
+def validate(data):
+    if not isinstance(data, dict):
+        raise ValueError("Objeto JSON esperado")
+    for key in ("id", "device_id"):
+        if not isinstance(data.get(key), str) or not re.fullmatch(r"[A-Za-z0-9_-]{1,100}", data[key]):
+            raise ValueError(f"{key} inválido")
+    timestamp = datetime.fromisoformat(data["timestamp"])
+    if timestamp.tzinfo is None:
+        raise ValueError("Horário sem fuso")
+    for key in ("nivel_cm", "critical_level_cm"):
+        value = data[key]
+        if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value) or value < 0:
+            raise ValueError(f"{key} inválido")
+    if data["source"] != "synthetic" or data["scenario"] not in ("normal", "subida", "transbordamento"):
+        raise ValueError("Origem ou cenário inválido")
+    if not isinstance(data["alert_triggered"], bool):
+        raise ValueError("Alerta inválido")
+    image = base64.b64decode(data["image_base64"], validate=True)
+    if not image.startswith(b"\x89PNG\r\n\x1a\n") or len(image) > 1_000_000:
+        raise ValueError("Imagem PNG inválida ou muito grande")
+    return image
+
+
+def create_server(database, port=8000):
+    database = Path(database)
+    database.parent.mkdir(parents=True, exist_ok=True)
+    with connection(database) as db:
+        db.execute("""CREATE TABLE IF NOT EXISTS received (
+            device_id TEXT, id TEXT, payload TEXT NOT NULL, digest TEXT NOT NULL,
+            image BLOB NOT NULL, PRIMARY KEY(device_id,id))""")
+
+    class Handler(BaseHTTPRequestHandler):
+        def setup(self):
+            super().setup()
+            self.connection.settimeout(10)
+
+        def reply(self, code, data):
+            body = json.dumps(data).encode()
+            self.send_response(code)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def do_GET(self):
+            if self.path != "/health":
+                return self.reply(404, {"error": "Rota inexistente"})
+            with connection(database) as db:
+                count = db.execute("SELECT COUNT(*) FROM received").fetchone()[0]
+            self.reply(200, {"status": "ok", "received": count})
+
+        def do_POST(self):
+            if self.path != "/readings":
+                return self.reply(404, {"error": "Rota inexistente"})
+            try:
+                size = int(self.headers.get("Content-Length", "0"))
+                if not 0 < size <= MAX_BODY:
+                    return self.reply(413, {"error": "Tamanho inválido"})
+                data = json.loads(self.rfile.read(size))
+                image = validate(data)
+                metadata = {key: data[key] for key in ("id", "device_id", "timestamp", "nivel_cm", "critical_level_cm", "source", "scenario", "alert_triggered")}
+                payload = json.dumps(metadata, sort_keys=True, allow_nan=False)
+                digest = hashlib.sha256(payload.encode() + image).hexdigest()
+                with connection(database) as db:
+                    existing = db.execute("SELECT digest FROM received WHERE device_id=? AND id=?", (data["device_id"], data["id"])).fetchone()
+                    if existing and existing[0] != digest:
+                        return self.reply(409, {"error": "Identificador já usado para outro conteúdo"})
+                    db.execute("INSERT OR IGNORE INTO received VALUES (?,?,?,?,?)", (data["device_id"], data["id"], payload, digest, image))
+                self.reply(200, {"accepted": True, "id": data["id"], "device_id": data["device_id"]})
+            except (ValueError, KeyError, TypeError, OSError):
+                self.reply(400, {"error": "Registro inválido"})
+            except sqlite3.Error:
+                self.reply(503, {"error": "Armazenamento indisponível"})
+
+    return HTTPServer(("127.0.0.1", port), Handler)
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--port", type=int, default=8000)
+    parser.add_argument("--database", type=Path, default=Path(__file__).parent / "runtime/received.sqlite3")
+    args = parser.parse_args()
+    server = create_server(args.database, args.port)
+    print(f"API local: http://127.0.0.1:{server.server_port}", flush=True)
+    try:
+        server.serve_forever()
+    except KeyboardInterrupt:
+        pass
+    finally:
+        server.server_close()

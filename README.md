@@ -199,13 +199,13 @@ monitoramento_enchentes_publicacao/
 │   ├── assets/             # Referências visuais
 │   ├── data/               # Referências de dados
 │   └── tests/              # Testes automatizados
-├── raspberry/              # Reservada para o programa do dispositivo
-├── backend/                # Reservada para a API
+├── raspberry/              # Coletor sintético com SQLite
+├── backend/                # API local de recebimento
 ├── docs/                   # Documentação técnica
 └── FUNCIONAMENTO.txt        # Descrição detalhada da implementação
 ```
 
-As pastas `raspberry/` e `backend/` ainda contêm apenas orientações para o desenvolvimento futuro. O painel é o componente executável atual.
+A pasta `raspberry/` contém o coletor de protótipo com imagens sintéticas e SQLite. Consulte o [manual do coletor](raspberry/README.md). Ele ainda não envia dados ao painel. A pasta `backend/` contém a API local de recebimento, com confirmação e persistência SQLite. Consulte o [manual da API](backend/README.md).
 
 Mantenha `.venv`, credenciais, bancos locais e capturas fora do versionamento. O `.gitignore` já contém exclusões para os principais arquivos locais; arquivos previamente rastreados pelo Git não deixam de ser versionados apenas por adicionar uma regra.
 
