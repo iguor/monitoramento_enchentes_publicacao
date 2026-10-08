@@ -37,7 +37,7 @@ def live_data(page, client, backend, token):
     except PermissionError:
         st.error("Sessão encerrada. Entre novamente no painel.")
     except (ConnectionError, TimeoutError, OSError):
-        st.error("API indisponível. Verifique o túnel SSH. Nova tentativa automática em 10 segundos.")
+        st.error("API indisponível. Verifique se o serviço da API está iniciado na Raspberry e se o túnel SSH está aberto. Se você parou os serviços, este aviso é esperado. Nova tentativa automática em 10 segundos.")
 
 
 def render_data(page, client, backend, token):
