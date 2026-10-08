@@ -55,8 +55,8 @@ Para uma apresentação acelerada:
 python raspberry/main.py --scenario subida --interval 5
 ```
 
-Pressione Ctrl+C para encerrar. Mantenha o SSH aberto: ainda não foi instalado
-um serviço de inicialização automática. Execute apenas uma instância por pasta
+Pressione Ctrl+C para encerrar. Na execução manual, mantenha o SSH aberto. Para executar sem terminal, instale
+os serviços conforme [o guia](../docs/SERVICOS.md). Execute apenas uma instância por pasta
 runtime, para preservar a sequência e a ordem dos alertas.
 
 ## Configuração

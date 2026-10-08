@@ -1,0 +1,18 @@
+[Unit]
+Description=Monitoramento de enchentes - api
+After=network.target
+StartLimitIntervalSec=0
+
+[Service]
+Type=simple
+User=igornathan
+WorkingDirectory=/home/igornathan/monitoramento_enchentes
+ExecStart=/usr/bin/python3 -u /home/igornathan/monitoramento_enchentes/backend/server.py
+Restart=on-failure
+RestartSec=5
+TimeoutStopSec=30
+UMask=0077
+NoNewPrivileges=true
+
+[Install]
+WantedBy=multi-user.target

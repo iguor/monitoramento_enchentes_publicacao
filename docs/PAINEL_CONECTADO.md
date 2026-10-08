@@ -48,7 +48,7 @@ $env:MONITORAMENTO_DEVICE_ID = "pi-001"
 Entre com as contas de teste existentes. Home mostra até quatro imagens recebidas;
 Dashboard mostra as leituras e permite filtrar e exportar; Logs mostra os eventos
 do coletor e os acessos locais. Clique em Atualizar dados para buscar novidades.
-Não há atualização automática por temporizador nesta versão.
+As páginas de dados consultam a API automaticamente a cada 10 segundos.
 
 Informações do Dispositivo apresenta a última medição; não inventa temperatura,
 estado de câmera ou tempo de resposta. A API online não confirma que o coletor está
@@ -78,3 +78,5 @@ hospedagem pública não consegue acessar a Raspberry por esse localhost.
 GET /readings?device_id=pi-001 retorna metadados, sem imagens embutidas.
 GET /image?device_id=pi-001&id=IDENTIFICADOR retorna o PNG persistido.
 A API continua restrita ao loopback e ao túnel SSH, sem autenticação HTTP.
+
+Para iniciar API e coletor automaticamente, consulte [Serviços](SERVICOS.md).

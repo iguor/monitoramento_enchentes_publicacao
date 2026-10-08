@@ -231,3 +231,8 @@ Para publicação, a entrada continua sendo `app.py` na raiz do repositório. Co
 Consulte o [guia do painel conectado](docs/PAINEL_CONECTADO.md) para configurar
 a API, o túnel SSH e o endereço utilizado pelo painel. As instruções de uso com
 dados locais acima descrevem o modo padrão, sem MONITORAMENTO_API_URL.
+
+## Execução automática
+
+Consulte [Serviços da Raspberry](docs/SERVICOS.md) para iniciar a API e o coletor
+no boot. O painel conectado atualiza as páginas de dados a cada 10 segundos.

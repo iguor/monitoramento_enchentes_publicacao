@@ -25,6 +25,23 @@ def render(page, client, backend, token):
         st.caption("Contas locais do painel, válidas nesta sessão.")
         resources(backend, token)
         return
+    live_data(page, client, backend, token)
+
+
+@st.fragment(run_every="10s")
+def live_data(page, client, backend, token):
+    # Trata erros dentro do fragmento, inclusive nas execuções do temporizador.
+    try:
+        backend.current_user(token)
+        render_data(page, client, backend, token)
+    except PermissionError:
+        st.error("Sessão encerrada. Entre novamente no painel.")
+    except (ConnectionError, TimeoutError, OSError):
+        st.error("API indisponível. Verifique o túnel SSH. Nova tentativa automática em 10 segundos.")
+
+
+def render_data(page, client, backend, token):
+    st.caption("Atualização automática a cada 10 segundos enquanto esta página estiver aberta.")
     st.button("Atualizar dados")
     data = client.readings()
     st.caption(f"Fonte: API · dispositivo {client.device} · leituras de teste enviadas pelo coletor")
