@@ -2,7 +2,7 @@
 
 Painel web desenvolvido para um Trabalho de Conclusão de Curso sobre monitoramento de enchentes com visão computacional e IoT. Permite acompanhar níveis de água, visualizar imagens e registros, configurar limites de alerta e gerenciar usuários.
 
-**Estado atual:** protótipo funcional com medições, imagens e autenticação simuladas. A integração com a Raspberry Pi, a câmera e o Firebase ainda está em desenvolvimento. Os indicadores de conexão e hardware exibidos não confirmam o estado de equipamentos reais.
+**Estado atual:** protótipo funcional com medições, imagens e autenticação simuladas. A leitura dos registros da Raspberry pela API local está disponível como modo opcional. Câmera real e Firebase ainda não estão integrados. Os indicadores de conexão e hardware exibidos não confirmam o estado de equipamentos reais.
 
 ## Sumário
 
@@ -225,3 +225,9 @@ Pop-Location
 ```
 
 Para publicação, a entrada continua sendo `app.py` na raiz do repositório. Consulte as orientações de publicação antes de configurar a hospedagem.
+
+## Usar dados recebidos da Raspberry
+
+Consulte o [guia do painel conectado](docs/PAINEL_CONECTADO.md) para configurar
+a API, o túnel SSH e o endereço utilizado pelo painel. As instruções de uso com
+dados locais acima descrevem o modo padrão, sem MONITORAMENTO_API_URL.

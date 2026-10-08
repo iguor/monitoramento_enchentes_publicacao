@@ -10,6 +10,7 @@ import math
 from pathlib import Path
 import re
 import sqlite3
+from urllib.parse import urlsplit, parse_qs
 
 MAX_BODY = 2_000_000
 
@@ -70,6 +71,24 @@ def create_server(database, port=8000):
             self.wfile.write(body)
 
         def do_GET(self):
+            url = urlsplit(self.path)
+            query = parse_qs(url.query)
+            if url.path == "/readings":
+                device = query.get("device_id", ["pi-001"])[0]
+                with connection(database) as db:
+                    rows = db.execute("SELECT payload FROM received WHERE device_id=? ORDER BY julianday(json_extract(payload,'$.timestamp')) DESC, id DESC LIMIT 10001", (device,)).fetchall()
+                return self.reply(200, {"readings": [json.loads(row[0]) for row in rows[:10000]], "truncated": len(rows) > 10000})
+            if url.path == "/image":
+                with connection(database) as db:
+                    row = db.execute("SELECT image FROM received WHERE device_id=? AND id=?", (query.get("device_id", [""])[0], query.get("id", [""])[0])).fetchone()
+                if row is None:
+                    return self.reply(404, {"error": "Imagem inexistente"})
+                self.send_response(200)
+                self.send_header("Content-Type", "image/png")
+                self.send_header("Content-Length", str(len(row[0])))
+                self.end_headers()
+                self.wfile.write(row[0])
+                return
             if self.path != "/health":
                 return self.reply(404, {"error": "Rota inexistente"})
             with connection(database) as db:

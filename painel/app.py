@@ -1,5 +1,6 @@
 """Painel funcional com autenticação local simulada e controle de perfis."""
 import streamlit as st
+import os
 from services.mock_backend import MockBackend
 from ui.components import header, style
 from ui.views import VIEWS
@@ -74,11 +75,22 @@ def main():
     if st.session_state.pop("login_feedback",False):
         st.success("Login realizado com sucesso.")
     try:
-        VIEWS[page](backend,token)
+        endpoint = os.environ.get("MONITORAMENTO_API_URL", "").strip()
+        if endpoint:
+            from services.api_client import ApiClient
+            from ui.connected import render
+            try:
+                client = ApiClient(endpoint, os.environ.get("MONITORAMENTO_DEVICE_ID", "pi-001"))
+            except ValueError as exc:
+                st.error(str(exc))
+                return
+            render(page, client, backend, token)
+        else:
+            VIEWS[page](backend,token)
     except PermissionError:
         st.error("Acesso não permitido")
     except (ConnectionError,TimeoutError,OSError):
-        st.error("Não foi possível carregar os dados. Tente novamente em instantes.")
+        st.error("Não foi possível carregar os dados. Verifique a API e o túnel SSH e tente atualizar novamente.")
 
 
 main()

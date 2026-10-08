@@ -146,3 +146,14 @@ O coletor pode enviar medições e imagens com confirmação e novas tentativas.
 Ainda não há integração do coletor com o painel nem Firebase real.
 Os testes estão em painel/tests/. docs/ continua reunindo as orientações gerais.
 Arquivos de execução futuros devem ficar em runtime/ e não ser versionados.
+
+
+11. MODO CONECTADO OPCIONAL
+MONITORAMENTO_API_URL ativa consultas à API pelo servidor Streamlit.
+MONITORAMENTO_DEVICE_ID seleciona o dispositivo (padrão pi-001).
+services/api_client.py e ui/connected.py dentro de painel/ implementam a leitura.
+Home, Dashboard e Logs usam registros recebidos; autenticação permanece local.
+Configuração remota e telemetria de hardware não estão disponíveis.
+Não há fallback para o mock em caso de falha da API.
+Consulte docs/PAINEL_CONECTADO.md para instalação e limitações.
+As descrições anteriores das telas e dados aplicam-se ao modo padrão independente.
