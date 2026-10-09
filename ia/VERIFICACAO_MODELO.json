@@ -1,0 +1,53 @@
+{
+  "python": "3.12.14",
+  "platform": "Windows-11-10.0.26200-SP0",
+  "tensorflow": "2.20.0",
+  "numpy": "2.2.6",
+  "model_bytes": 62085432,
+  "sha256": "b13da76f21895497b128f5aa0129a867be4a3ad927daebbd8f3db606f7fc5067",
+  "inputs": [
+    {
+      "name": "serving_default_keras_tensor_64:0",
+      "shape": [
+        1,
+        256,
+        256,
+        3
+      ],
+      "dtype": "<class 'numpy.float32'>",
+      "quantization": [
+        0.0,
+        0
+      ]
+    }
+  ],
+  "outputs": [
+    {
+      "name": "StatefulPartitionedCall_1:0",
+      "shape": [
+        1,
+        256,
+        256,
+        4
+      ],
+      "dtype": "<class 'numpy.float32'>",
+      "quantization": [
+        0.0,
+        0
+      ]
+    }
+  ],
+  "tensor_dtypes": [
+    "<class 'numpy.float16'>",
+    "<class 'numpy.float32'>",
+    "<class 'numpy.int32'>"
+  ],
+  "smoke_test": {
+    "input": "all zeros; not an accuracy test or Raspberry benchmark",
+    "finite": true,
+    "output_min": 4.105191328562796e-05,
+    "output_max": 0.9968724846839905,
+    "max_probability_sum_error": 2.384185791015625e-07,
+    "single_cold_inference_windows_ms": 1377.8754000086337
+  }
+}
