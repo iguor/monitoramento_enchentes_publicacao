@@ -157,9 +157,10 @@ def render_data(page, client, backend, token):
         last = frame.iloc[-1]
     except (ValueError, AttributeError, KeyError) as exc:
         raise ConnectionError("Formato de dados inválido") from exc
-    sources = {'Todas': None, 'IA — imagens locais': 'images', 'IA — câmera': 'camera', 'IA — envio pelo painel': 'upload', 'Dados sintéticos': 'synthetic'}
+    sources = {'IA — todas': None, 'IA — imagens locais': 'images', 'IA — câmera': 'camera', 'IA — envio pelo painel': 'upload'}
     selected_source = st.selectbox('Origem dos registros', list(sources), key='source_'+page)
     criterion = sources[selected_source]
+    frame = frame[frame.source == 'ia']
     if criterion == 'synthetic':
         frame = frame[frame.source == 'synthetic']
     elif criterion:

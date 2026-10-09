@@ -28,7 +28,7 @@ def render(client, backend, token):
     st.write('Envie uma imagem de rio ou reservatório. O modelo identifica quatro classes; uma medição só será registrada se houver calibração confirmada e superfície consistente.')
     if client is None:
         st.info('A análise funciona localmente. Configure a API para registrar o resultado no histórico conectado.')
-    settings = {'calibration': DEFAULT}
+    settings = {'calibration': st.session_state.get('local_ia_calibration', DEFAULT)}
     if client:
         try:
             settings = client.configuration()
@@ -38,8 +38,15 @@ def render(client, backend, token):
             if cached.get('endpoint') == client.endpoint and cached.get('device_id') == client.device:
                 settings = cached
             st.warning('API indisponível. A análise local continua disponível; o envio poderá ser tentado depois.')
+    from services import test_results
+    choices = ['Enviar nova imagem'] + [p.name for p in test_results.samples()]
+    selected = st.selectbox('Imagem para processar', choices, index=1 if len(choices)>1 else 0)
+    sample = next((p for p in test_results.samples() if p.name == selected), None)
+    if sample:
+        st.image(test_results.parts(sample)[0], caption='Entrada extraída da montagem de teste recebida', width=350)
+        st.caption('A imagem disponível é a reprodução incluída no relatório de teste; o arquivo original do dataset não foi recebido.')
     with st.form('ia_analysis'):
-        file = st.file_uploader('Imagem original (PNG ou JPEG, até 20 MB)', type=['png', 'jpg', 'jpeg'])
+        file = st.file_uploader('Imagem original (PNG ou JPEG, até 20 MB)', type=['png', 'jpg', 'jpeg']) if sample is None else None
         calibration = calibration_inputs(settings, 'ia_')
         process = st.form_submit_button('Processar imagem', type='primary')
     if process:
@@ -47,12 +54,16 @@ def render(client, backend, token):
         try:
             backend._admin(token)
             validate(calibration)
-            if file is None:
-                raise ValueError('Selecione uma imagem.')
-            if file.size > 20_000_000:
-                raise ValueError('Imagem maior que 20 MB.')
+            if sample:
+                content = test_results.input_bytes(sample)
+            else:
+                if file is None:
+                    raise ValueError('Selecione uma imagem.')
+                if file.size > 20_000_000:
+                    raise ValueError('Imagem maior que 20 MB.')
+                content = file.getvalue()
             with st.spinner('Executando o modelo IARAH…'):
-                st.session_state['ia_result'] = vision.analyze(file.getvalue(), calibration)
+                st.session_state['ia_result'] = vision.analyze(content, calibration)
         except (ValueError, OSError, subprocess.TimeoutExpired) as exc:
             st.error(str(exc))
     result = st.session_state.get('ia_result')

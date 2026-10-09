@@ -6,7 +6,7 @@ from ui.components import header, style
 from ui.views import VIEWS
 
 st.set_page_config(page_title="Monitoramento de Enchentes", page_icon="🌊", layout="wide")
-VERSION = "functional-2026-10-07"
+VERSION = "ia-tests-2026-10-09"
 
 
 def initialize():
@@ -15,7 +15,7 @@ def initialize():
         st.session_state.clear()
         st.session_state.app_version = VERSION
     if "backend" not in st.session_state:
-        st.session_state.backend = MockBackend()
+        st.session_state.backend = MockBackend(generate_data=False)
     for key,value in dict(authenticated=False,user=None,role=None,token=None).items():
         st.session_state.setdefault(key,value)
 
@@ -64,6 +64,10 @@ def main():
         st.title("🌊 Enchentes")
         st.caption("Barra de mais opções")
         page=st.radio("Navegação",allowed,key="navigation",label_visibility="collapsed")
+        source = st.selectbox('Dados exibidos', ['Testes IA recebidos', 'API do coletor'],
+                              index=1 if os.environ.get('MONITORAMENTO_FONTE') == 'api' else 0,
+                              key='data_source')
+        st.caption('Versão: '+VERSION)
         st.divider()
         st.text(user["email"])
         st.caption(f"Permissão: {user['role']}")
@@ -76,6 +80,14 @@ def main():
         st.success("Login realizado com sucesso.")
     try:
         endpoint = os.environ.get("MONITORAMENTO_API_URL", "").strip()
+        if source == 'Testes IA recebidos':
+            if page == 'Análise IA':
+                from ui.vision import render as render_ia
+                render_ia(None, backend, token)
+            else:
+                from ui.test_results import render as render_tests
+                render_tests(page, backend, token)
+            return
         if endpoint:
             from services.api_client import ApiClient
             from ui.connected import render
@@ -89,11 +101,8 @@ def main():
                 render_ia(client, backend, token)
             else:
                 render(page, client, backend, token)
-        elif page == "Análise IA":
-            from ui.vision import render as render_ia
-            render_ia(None, backend, token)
         else:
-            VIEWS[page](backend,token)
+            st.info('Configure MONITORAMENTO_API_URL para consultar o coletor, ou selecione Testes IA recebidos na barra lateral.')
     except PermissionError:
         st.error("Acesso não permitido")
     except (ConnectionError,TimeoutError,OSError):

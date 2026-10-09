@@ -19,13 +19,13 @@ def password_hash(password, salt):
 
 
 class MockBackend:
-    def __init__(self):
+    def __init__(self, generate_data=True):
         self._users, self._sessions = {}, {}
         self._access = []
         self._settings = dict(pixels_per_meter=100.0, critical_level_cm=270.0)
         self._create("Administrador", "adm@demo.com", "Adm@12345", "ADM")
         self._create("Visitante", "visitante@demo.com", "Visita@12345", "Visitante")
-        self._measurements = self._generate_history(utcnow().replace(second=0, microsecond=0))
+        self._measurements = self._generate_history(utcnow().replace(second=0, microsecond=0)) if generate_data else pd.DataFrame(columns=["timestamp", "nivel_cm"])
         self._alerts = self._crossings(self._measurements, 270.0)
 
     def _create(self, name, email, password, role):

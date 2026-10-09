@@ -18,6 +18,11 @@ from source import make_image
 from services.api_client import ApiClient
 
 class ConnectedTests(unittest.TestCase):
+    def setUp(self):
+        env = patch.dict(os.environ, {'MONITORAMENTO_FONTE': 'api'})
+        env.start()
+        self.addCleanup(env.stop)
+
     def test_received_data_empty_and_unavailable(self):
         with tempfile.TemporaryDirectory() as tmp:
             server = create_server(Path(tmp)/"received.sqlite3", 0)
@@ -42,8 +47,8 @@ class ConnectedTests(unittest.TestCase):
                         app.sidebar.radio[0].set_value(page).run()
                         self.assertFalse(app.exception,page)
                         if page == "Dashboard":
-                            self.assertEqual(app.metric[0].value,"275.0 cm")
-                            self.assertTrue(app.get("download_button"))
+                            self.assertFalse(app.metric)
+                            self.assertTrue(any('Nenhuma medição para esta origem' in i.value for i in app.info))
                     with patch("services.api_client.urlopen",side_effect=OSError("offline")):
                         app.sidebar.radio[0].set_value("Home").run()
                         self.assertTrue(app.error)

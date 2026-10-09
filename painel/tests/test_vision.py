@@ -43,7 +43,7 @@ class VisionTests(unittest.TestCase):
             thread.start()
             try:
                 with patch.object(vision, 'ROOT', root), patch.dict(os.environ, {
-                    'MONITORAMENTO_API_URL': f'http://127.0.0.1:{server.server_port}',
+                    'MONITORAMENTO_API_URL': f'http://127.0.0.1:{server.server_port}', 'MONITORAMENTO_FONTE': 'api',
                     'MONITORAMENTO_DEVICE_ID': 'pi-001', 'MONITORAMENTO_API_TOKEN_FILE': str(root/'control-token.txt')}):
                     app = AppTest.from_file(str(ROOT/'app.py'), default_timeout=30).run()
                     app.text_input[0].set_value('adm@demo.com')
