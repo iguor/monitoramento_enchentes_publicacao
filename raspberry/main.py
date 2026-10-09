@@ -16,6 +16,35 @@ from storage import Storage
 from sync import synchronize
 from heartbeat import Heartbeat
 
+SYNC_INTERVAL_SECONDS = 15
+
+
+def wait_for_collection(config, store, path, interval_override, stop, heartbeat=None):
+    """Durante a espera de coleta, tenta sincronizar sem criar novas medições."""
+    finished = time.monotonic()
+    next_sync = finished + SYNC_INTERVAL_SECONDS
+    while not stop.is_set():
+        try:
+            reload_controls(config, path, interval_override)
+        except (OSError, ValueError):
+            pass
+        remaining = config["interval_seconds"] - (time.monotonic() - finished)
+        if remaining <= 0:
+            return
+        if time.monotonic() >= next_sync:
+            try:
+                sent = synchronize(config, store, budget_seconds=min(5, remaining), stop=stop)
+                if sent:
+                    logging.info("Sincronização independente: %s registro(s) enviado(s)", sent)
+            except (OSError, sqlite3.Error):
+                logging.exception("Falha na sincronização independente; fila preservada")
+            next_sync = time.monotonic() + SYNC_INTERVAL_SECONDS
+        if heartbeat:
+            heartbeat.update(config, store.summary()["envios_pendentes"])
+        remaining = config["interval_seconds"] - (time.monotonic() - finished)
+        if remaining > 0:
+            stop.wait(min(2, remaining, max(0, next_sync-time.monotonic())))
+
 
 def reload_controls(config, path, interval_override=None):
     """Recarrega só controles; identidade, armazenamento e endereço exigem reinício."""
@@ -103,7 +132,7 @@ def main():
                     heartbeat.update(config, store.summary()["envios_pendentes"])
                 reading, alert = collect(config, store)
                 logging.info("Nível %.1f cm | imagem %s | novo alerta: %s", reading["nivel_cm"], reading["image_path"], alert)
-                logging.info("Registros enviados: %s", synchronize(config, store))
+                logging.info("Registros enviados: %s", synchronize(config, store, budget_seconds=5, stop=stop))
                 if heartbeat:
                     heartbeat.update(config, store.summary()["envios_pendentes"])
             except (OSError, sqlite3.Error):
@@ -112,18 +141,7 @@ def main():
                     return 1
             if args.once:
                 break
-            finished = time.monotonic()
-            while not stop.is_set():
-                try:
-                    reload_controls(config, args.config, args.interval)
-                except (OSError, ValueError):
-                    pass
-                if heartbeat:
-                    heartbeat.update(config, store.summary()["envios_pendentes"])
-                remaining = config["interval_seconds"] - (time.monotonic() - finished)
-                if remaining <= 0:
-                    break
-                stop.wait(min(2, remaining))
+            wait_for_collection(config, store, args.config, args.interval, stop, heartbeat)
     finally:
         if heartbeat:
             heartbeat.close()

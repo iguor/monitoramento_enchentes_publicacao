@@ -134,3 +134,8 @@ Preencha api_url para ativar o envio; vazia mantém o modo somente local.
 Use --sync-only para transmitir um lote sem coletar. Consulte o
 [manual da API](../backend/README.md) para o teste completo e túnel SSH.
 O teste de integração requer a pasta backend ao lado de raspberry.
+
+
+Sincronização independente: o coletor agora tenta enviar a fila durante a espera
+entre coletas, a cada 15 segundos após a tentativa anterior. Não exige uma nova
+medição. Consulte docs/SINCRONIZACAO.md na raiz do projeto.
