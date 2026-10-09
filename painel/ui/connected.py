@@ -55,6 +55,18 @@ def remote_configuration(client, backend, token):
             saved = client.save_configuration(settings["revision"], interval, limit)
             st.session_state[key] = saved
             st.success("Configuração salva na Raspberry. O coletor ativo a utiliza nas próximas medições; salvar não inicia um coletor parado.")
+        from ui.vision import calibration_inputs
+        with st.expander('Calibração da visão computacional'):
+            st.write('A escala deve ser obtida de uma referência física no plano de análise. Alterar a posição da câmera exige recalibrar.')
+            with st.form('remote_calibration'):
+                calibration = calibration_inputs(st.session_state[key], key+'cal_')
+                save_calibration = st.form_submit_button('Salvar calibração no coletor')
+            if save_calibration:
+                backend._admin(token)
+                current = st.session_state[key]
+                saved = client.save_configuration(current['revision'], current['interval_seconds'], current['critical_level_cm'], calibration)
+                st.session_state[key] = saved
+                st.success('Calibração salva para as próximas análises do coletor.')
         configuration_status(client)
     except ValueError as exc:
         st.error(str(exc))
@@ -68,7 +80,7 @@ def configuration_status(client):
         applied = report.get("heartbeat")
         if not applied or not report["active"]:
             st.warning("Sem confirmação recente do coletor. Configuração salva não significa configuração aplicada.")
-        elif all(applied[k] == desired[k] for k in ("interval_seconds", "critical_level_cm", "hysteresis_cm")):
+        elif all(applied[k] == desired[k] for k in ("interval_seconds", "critical_level_cm", "hysteresis_cm")) and applied.get("calibration") == desired.get("calibration"):
             st.success("O coletor informou que carregou os valores salvos.")
             st.caption("Confirmação de parâmetros em uso, não de uma nova medição. Último contato: " + timestamp(pd.Timestamp(report["received_at"])))
         else:
@@ -93,6 +105,12 @@ def device_status(client):
     a.metric("Intervalo informado", f"{beat['interval_seconds']:g} s")
     b.metric("Limite informado", f"{beat['critical_level_cm']:g} cm")
     c.metric("Registros pendentes", beat["pending"])
+    st.caption('Fonte do coletor: ' + beat.get('source_mode', 'não informada'))
+    st.caption('Câmera: ' + beat.get('camera_status', 'não informada'))
+    if beat.get('last_success'):
+        st.caption('Última coleta válida: ' + timestamp(pd.Timestamp(beat['last_success'])))
+    if beat.get('last_error'):
+        st.error('Falha na última coleta: ' + beat['last_error'])
     st.metric("Temperatura do processador", "Indisponível" if beat["cpu_c"] is None else f"{beat['cpu_c']:.1f} °C")
     free, total = beat.get("disk_free_bytes"), beat.get("disk_total_bytes")
     if isinstance(free, (int,float)) and isinstance(total, (int,float)) and total > 0 and 0 <= free <= total:
@@ -123,10 +141,10 @@ def render_data(page, client, backend, token):
     if page in ("Home", "Informações do Dispositivo"):
         device_status(client)
     if page == "Informações do Dispositivo":
-        st.caption("Câmera e tempo de resposta do hardware ainda não são medidos. O sinal de atividade confirma comunicação, não sucesso na coleta.")
+        st.caption("O estado da câmera refere-se à última tentativa. O sinal de atividade confirma comunicação, não sucesso na coleta.")
         return
     data = client.readings()
-    st.caption(f"Fonte: API · dispositivo {client.device} · leituras de teste enviadas pelo coletor")
+    st.caption(f"Fonte: API · dispositivo {client.device} · registros recebidos e identificados pela origem")
     if data.get("truncated"):
         st.warning("Exibindo até 10.000 registros recentes. A consulta e a exportação estão limitadas a esse conjunto.")
     if not data["readings"]:
@@ -139,6 +157,19 @@ def render_data(page, client, backend, token):
         last = frame.iloc[-1]
     except (ValueError, AttributeError, KeyError) as exc:
         raise ConnectionError("Formato de dados inválido") from exc
+    sources = {'Todas': None, 'IA — imagens locais': 'images', 'IA — câmera': 'camera', 'IA — envio pelo painel': 'upload', 'Dados sintéticos': 'synthetic'}
+    selected_source = st.selectbox('Origem dos registros', list(sources), key='source_'+page)
+    criterion = sources[selected_source]
+    if criterion == 'synthetic':
+        frame = frame[frame.source == 'synthetic']
+    elif criterion:
+        frame = frame[(frame.source == 'ia') & (frame.scenario == criterion)]
+    if frame.empty:
+        st.info('Nenhuma medição para esta origem.')
+        return
+    last = frame.iloc[-1]
+    if frame.source.nunique() > 1:
+        st.warning('Este histórico reúne IA e dados sintéticos. Selecione a origem para avaliar os resultados separadamente.')
     if page == "Home":
         st.subheader("Última imagem recebida")
         show_image(client, last)
@@ -149,7 +180,14 @@ def render_data(page, client, backend, token):
         a.metric("Medições carregadas", len(frame))
         b.metric("Limite da última medição", f"{last.critical_level_cm:.1f} cm")
         st.success("Conexão com a API disponível")
-        st.caption("Tempo de processamento, erros e armazenamento local não são enviados pelo coletor.")
+        if isinstance(last.get('analysis'), dict):
+            st.metric('Tempo de inferência', f"{last['analysis']['inference_ms']:.0f} ms")
+            try:
+                st.image(client.mask(last['id']), caption='Segmentação da última imagem', width=350)
+            except OSError:
+                st.warning('Máscara indisponível.')
+            st.caption('Modelo: ' + last['analysis']['model_sha256'][:16])
+        st.caption('Retenção local do coletor: 10 dias para imagens com envio confirmado.')
     elif page == "Dashboard":
         periods = {"Últimas 6 horas":6, "Últimas 24 horas":24, "Últimos 3 dias":72, "Últimos 7 dias":168}
         choice = st.selectbox("Intervalo de tempo", list(periods), index=1)

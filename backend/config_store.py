@@ -6,6 +6,9 @@ import os
 from pathlib import Path
 import secrets
 import tempfile
+import sys
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from ia.calibration import DEFAULT, validate as validate_calibration
 
 
 class ConflictError(ValueError):
@@ -32,7 +35,7 @@ class ConfigStore:
 
     def public(self):
         data, revision = self.read()
-        return {**{k: data[k] for k in ("device_id", "interval_seconds", "critical_level_cm", "hysteresis_cm")}, "revision": revision}
+        return {**{k: data[k] for k in ("device_id", "interval_seconds", "critical_level_cm", "hysteresis_cm")}, "revision": revision, "calibration": data.get("calibration", DEFAULT), "source_mode": data.get("source_mode", "synthetic")}
 
     def update(self, change):
         data, revision = self.read()
@@ -40,7 +43,7 @@ class ConfigStore:
             raise ValueError("Dispositivo diferente do coletor desta API")
         if change.get("revision") != revision:
             raise ConflictError("Configuração mudou. Recarregue antes de salvar.")
-        if set(change) != {"device_id", "revision", "interval_seconds", "critical_level_cm"}:
+        if set(change) - {"calibration"} != {"device_id", "revision", "interval_seconds", "critical_level_cm"}:
             raise ValueError("Campos inválidos")
         for field, minimum, maximum in (("interval_seconds", 1, 86400), ("critical_level_cm", 0.01, 100000)):
             value = change[field]
@@ -49,6 +52,8 @@ class ConfigStore:
         if change["critical_level_cm"] <= data["hysteresis_cm"]:
             raise ValueError("Limite crítico deve ser maior que a histerese")
         data.update({k:change[k] for k in ("interval_seconds", "critical_level_cm")})
+        if "calibration" in change:
+            data["calibration"] = validate_calibration(change["calibration"])
         temporary = None
         try:
             with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", dir=self.path.parent, delete=False) as stream:

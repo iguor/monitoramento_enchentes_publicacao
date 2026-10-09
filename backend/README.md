@@ -1,12 +1,13 @@
 # API local de recebimento — protótipo
 
-Recebe medições sintéticas e imagens do coletor. Usa somente a biblioteca padrão
-Python 3.10+, sem instalação de dependências. Não se conecta ao Firebase e o painel
-continua usando seu mock. Este é um receptor local para validar o transporte.
+Recebe medições sintéticas e de IA, imagens, máscaras e metadados. Alimenta o
+painel conectado e persiste no SQLite. Usa biblioteca padrão Python 3.10+ e o
+validador ia/calibration.py do repositório, sem precisar instalar TensorFlow na API.
+Firebase ainda não está configurado. Consulte docs/INTEGRACAO_IA.md.
 
 ## Primeiro teste: tudo na Raspberry
 
-Copie as pastas raspberry e backend atualizadas para ~/monitoramento_enchentes.
+Copie as pastas ia, raspberry e backend atualizadas (sem ambientes virtuais ou runtime) para ~/monitoramento_enchentes.
 Preserve raspberry/runtime e seu config.json local ao atualizar versões futuras.
 
 Em um primeiro terminal SSH:
@@ -42,8 +43,8 @@ Para coletar e enviar continuamente:
 python3 raspberry/main.py --scenario subida --interval 5
 ```
 
-Pare a API com Ctrl+C e observe a fila crescer. Reinicie a API: no próximo ciclo,
-o coletor tenta enviar as pendências. Use Ctrl+C para parar também o coletor.
+Pare a API com Ctrl+C e observe a fila crescer. Reinicie a API: a sincronização independente tenta reenviar as pendências
+em aproximadamente 15 segundos, sem aguardar a próxima coleta. Use Ctrl+C para parar também o coletor.
 
 ## Executar a API no Windows
 

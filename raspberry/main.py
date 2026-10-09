@@ -1,5 +1,6 @@
 """Coletor de protótipo, executado por SSH sem interface gráfica."""
 import argparse
+import base64
 from datetime import datetime, timezone
 import logging
 from logging.handlers import RotatingFileHandler
@@ -53,27 +54,44 @@ def reload_controls(config, path, interval_override=None):
     updated = load_config(path)
     config["critical_level_cm"] = updated["critical_level_cm"]
     config["hysteresis_cm"] = updated["hysteresis_cm"]
+    config["calibration"] = updated["calibration"]
     if interval_override is None:
         config["interval_seconds"] = updated["interval_seconds"]
 
 
 def collect(config, store):
     cycle, _ = store.state(config["device_id"])
-    level = level_for(config["scenario"], cycle)
+    mode = config.get('source_mode', 'synthetic')
+    extra = {}
+    captured_at = datetime.now(timezone.utc).isoformat()
+    if mode == 'synthetic':
+        level = level_for(config['scenario'], cycle)
+        content = make_image(level)
+    else:
+        from vision_source import analyze_capture
+        output = analyze_capture(config, cycle)
+        if not output['analysis']['valid']:
+            raise ValueError(output['analysis']['reason'])
+        level = output['analysis']['nivel_cm']
+        content = base64.b64decode(output['image_base64'])
+        extra = {key: output[key] for key in ('analysis', 'mask_base64')}
+        extra['analysis']['acquisition'] = mode
+        extra['analysis']['timestamp_kind'] = 'capture' if mode == 'camera' else 'processing'
     identifier = uuid.uuid4().hex
     relative = Path("images") / f"{identifier}.png"
     target = config["runtime_dir"] / relative
     target.parent.mkdir(parents=True, exist_ok=True)
     temporary = target.with_suffix(".tmp")
     try:
-        temporary.write_bytes(make_image(level))
+        temporary.write_bytes(content)
         temporary.replace(target)
         reading = dict(id=identifier, device_id=config["device_id"],
-                       timestamp=datetime.now(timezone.utc).isoformat(),
+                       timestamp=captured_at,
                        nivel_cm=level, image_path=relative.as_posix(),
-                       source="synthetic", scenario=config["scenario"],
+                       source="synthetic" if mode == "synthetic" else "ia", scenario=config["scenario"] if mode == "synthetic" else mode, extra=extra,
                        critical_level_cm=config["critical_level_cm"])
         alert = store.save(reading, config["hysteresis_cm"])
+        config["_last_success"] = captured_at
     except Exception:
         temporary.unlink(missing_ok=True)
         target.unlink(missing_ok=True)
@@ -84,6 +102,8 @@ def collect(config, store):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--config", type=Path, default=Path(__file__).with_name("config.json"))
+    parser.add_argument("--source", choices=["synthetic", "images", "camera"], help="Fonte de imagem; IA exige calibração")
+    parser.add_argument("--input-dir", type=Path, help="Pasta de imagens para reprodução periódica")
     parser.add_argument("--scenario", choices=["normal", "subida", "transbordamento"])
     parser.add_argument("--interval", type=float, help="Intervalo entre ciclos, em segundos")
     modes = parser.add_mutually_exclusive_group()
@@ -93,6 +113,10 @@ def main():
     args = parser.parse_args()
     try:
         config = load_config(args.config)
+        if args.source:
+            config["source_mode"] = args.source
+        if args.input_dir:
+            config["input_dir"] = args.input_dir.resolve()
         if args.scenario:
             config["scenario"] = args.scenario
         if args.interval is not None:
@@ -119,7 +143,7 @@ def main():
         if args.sync_only:
             print({"enviados": synchronize(config, store), **store.summary()})
             return 0
-        logging.info("Dispositivo %s | origem synthetic | cenário %s | API %s", config["device_id"], config["scenario"], config.get("api_url") or "desativada")
+        logging.info("Dispositivo %s | origem %s | cenário %s | API %s", config["device_id"], config.get("source_mode", "synthetic"), config["scenario"], config.get("api_url") or "desativada")
         if not args.once:
             retention_check(config, store)
             heartbeat = Heartbeat(Path(__file__).resolve().parents[1] / "backend/runtime/control-token.txt")
@@ -134,12 +158,16 @@ def main():
                 if heartbeat:
                     heartbeat.update(config, store.summary()["envios_pendentes"])
                 reading, alert = collect(config, store)
+                config["_last_error"] = ""
                 logging.info("Nível %.1f cm | imagem %s | novo alerta: %s", reading["nivel_cm"], reading["image_path"], alert)
                 logging.info("Registros enviados: %s", synchronize(config, store, budget_seconds=5, stop=stop))
                 if heartbeat:
                     heartbeat.update(config, store.summary()["envios_pendentes"])
-            except (OSError, sqlite3.Error):
-                logging.exception("Falha no ciclo; nova tentativa após o intervalo")
+            except (OSError, sqlite3.Error, ValueError, RuntimeError, ImportError) as exc:
+                config["_last_error"] = str(exc)[:300]
+                if heartbeat:
+                    heartbeat.update(config, store.summary()["envios_pendentes"])
+                logging.exception("Falha no ciclo; nenhuma medição criada; nova tentativa após o intervalo")
                 if args.once:
                     return 1
             if args.once:

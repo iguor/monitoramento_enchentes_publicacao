@@ -25,7 +25,14 @@ def synchronize(config, store, budget_seconds=None, stop=None):
             if not path.is_relative_to(config["runtime_dir"].resolve()):
                 raise ValueError("Imagem fora da pasta runtime")
             payload["image_base64"] = base64.b64encode(path.read_bytes()).decode("ascii")
-            request = Request(endpoint.rstrip("/") + "/readings", data=json.dumps(payload).encode(), headers={"Content-Type": "application/json"}, method="POST")
+            headers = {"Content-Type": "application/json"}
+            token_path = config.get('token_path')
+            if token_path is None:
+                from pathlib import Path
+                token_path = Path(__file__).resolve().parents[1] / 'backend/runtime/control-token.txt'
+            if payload['source'] == 'ia':
+                headers['Authorization'] = 'Bearer ' + token_path.read_text().strip()
+            request = Request(endpoint.rstrip("/") + "/readings", data=json.dumps(payload).encode(), headers=headers, method="POST")
             with urlopen(request, timeout=min(10, remaining)) as response:
                 ack = json.loads(response.read(4096))
             if not isinstance(ack, dict) or ack.get("accepted") is not True or ack.get("id") != payload["id"] or ack.get("device_id") != payload["device_id"]:

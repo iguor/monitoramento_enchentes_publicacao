@@ -1,27 +1,30 @@
 # Coletor da Raspberry Pi — protótipo
 
-Programa Python sem interface gráfica, câmera ou modelo treinado. Usa apenas a
-biblioteca padrão do Python (3.10 ou superior), sem instalação de pacotes.
-Picamera2 pode continuar instalado, mas não é utilizado nesta etapa.
+Programa sem interface gráfica com fontes sintética, imagens locais e câmera CSI.
+O modo sintético usa a biblioteca padrão. A inferência U-Net exige as dependências
+de requirements-ia.txt; a captura CSI exige Picamera2 e ainda precisa de teste físico.
+Consulte [Integração IA](../docs/INTEGRACAO_IA.md) para instalar e calibrar.
 
 ## Funcionalidades
 
 - Gera imagens PNG ilustrativas e níveis de água predefinidos.
 - Salva identificador único, dispositivo, horário UTC, nível e imagem no SQLite.
-- Identifica todas as medições com origem `synthetic`.
+- Identifica medições com origem `synthetic` ou `ia` e conserva a forma de aquisição.
 - Retoma o contador e o estado dos alertas após reiniciar.
 - Registra um alerta ao atingir o limite e evita repetições enquanto continua alto.
 - Registra falhas, tenta novamente no modo contínuo e mantém logs com rotação.
 
-O nível determina o desenho da imagem; não há inferência. Há envio opcional à API local; não há transmissão ao Firebase, notificação
-externa ou comunicação com o painel nesta versão.
+No modo sintético, o nível determina o desenho. No modo IA, o modelo segmenta a
+imagem e o pós-processamento estima o nível com calibração. Há envio à API local e
+visualização no painel conectado. Firebase e notificações externas estão pendentes.
 
 ## Transferir os arquivos
 
-No PowerShell do Windows, na raiz do repositório:
+Copie também o pacote ia (Python e modelo) e backend atualizados, conforme
+docs/INTEGRACAO_IA.md. No PowerShell do Windows, na raiz do repositório:
 
 ```powershell
-scp -r ./raspberry igornathan@raspberrypi4:~/monitoramento_enchentes/
+scp ./raspberry/*.py ./raspberry/requirements-ia.txt igornathan@raspberrypi4:~/monitoramento_enchentes/raspberry/
 ```
 
 Se o nome raspberrypi4 não resolver, use o mesmo IP utilizado no SSH.
@@ -123,10 +126,9 @@ configuração e limpeza de imagem em falha de banco.
 
 ## Próxima etapa
 
-Integrar a API com o painel e o Firebase. Depois,
-substituir a fonte de teste por Picamera2, adicionar inferência e instalar um
-serviço de execução automática. Não é necessário instalar Streamlit na Raspberry
-para executar este programa.
+Validar a inferência no hardware, conectar e calibrar a câmera e configurar o
+Firebase. Painel conectado, inferência e serviços automáticos já têm implementação
+local. Não é necessário instalar Streamlit na Raspberry para executar o coletor.
 
 ## Envio para a API
 

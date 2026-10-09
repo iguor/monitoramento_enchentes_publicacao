@@ -1,0 +1,24 @@
+{
+  "device_id": "pi-001",
+  "interval_seconds": 120,
+  "scenario": "normal",
+  "source_mode": "images",
+  "input_dir": "../ia/input",
+  "critical_level_cm": 270,
+  "hysteresis_cm": 10,
+  "runtime_dir": "runtime",
+  "api_url": "http://127.0.0.1:8000",
+  "calibration": {
+    "enabled": false,
+    "pixels_per_cm": 2.5,
+    "reference_y": 220,
+    "reference_level_cm": 0,
+    "roi": [
+      64,
+      16,
+      192,
+      240
+    ],
+    "min_confidence": 0.55
+  }
+}

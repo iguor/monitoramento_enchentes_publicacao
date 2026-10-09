@@ -58,3 +58,11 @@ A partir da máscara, o sistema calcula o nível da água (em pixels) e envia os
 - Batch size: 8
 - Função de perda: Categorical Crossentropy
 - EarlyStopping: patience 15
+
+
+## Integração executável (09/10/2026)
+
+O notebook e o modelo acima são a entrega original. A aplicação agora possui
+inferência em `inference.py`, validação em `calibration.py` e execução isolada
+em `analyze.py`. Veja [o manual de integração](../docs/INTEGRACAO_IA.md).
+A medição em cm exige calibração; sem ela somente a segmentação é apresentada.

@@ -19,7 +19,7 @@ class AppTests(unittest.TestCase):
         login(app,password="wrong")
         self.assertEqual(app.error[0].value,"Acesso não permitido")
         login(app)
-        self.assertEqual(len(app.sidebar.radio[0].options),6)
+        self.assertEqual(len(app.sidebar.radio[0].options),7)
         for page in app.sidebar.radio[0].options:
             app.sidebar.radio[0].set_value(page).run()
             self.assertFalse(app.exception,page)

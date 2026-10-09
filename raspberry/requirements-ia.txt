@@ -1,0 +1,4 @@
+# Inferencia, sem bibliotecas de treinamento. Python 3.13 / Linux ARM64.
+ai-edge-litert==2.3.0
+numpy>=2.0,<2.3
+Pillow>=10,<13

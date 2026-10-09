@@ -57,7 +57,7 @@ def main():
         clear_session()
         st.rerun()
     st.session_state.user,st.session_state.role=user,user["role"]
-    allowed=list(VIEWS) if user["role"]=="ADM" else list(VIEWS)[:4]
+    allowed=list(VIEWS)+["Análise IA"] if user["role"]=="ADM" else list(VIEWS)[:4]
     if st.session_state.get("navigation") not in allowed:
         st.session_state.navigation="Home"
     with st.sidebar:
@@ -71,7 +71,7 @@ def main():
             backend.logout(token)
             clear_session()
             st.rerun()
-    header(page,"Raspberry Pi 4 · Câmera CSI · Estação experimental",user)
+    header(page,"Monitoramento de enchentes · Estação experimental",user)
     if st.session_state.pop("login_feedback",False):
         st.success("Login realizado com sucesso.")
     try:
@@ -84,7 +84,14 @@ def main():
             except ValueError as exc:
                 st.error(str(exc))
                 return
-            render(page, client, backend, token)
+            if page == "Análise IA":
+                from ui.vision import render as render_ia
+                render_ia(client, backend, token)
+            else:
+                render(page, client, backend, token)
+        elif page == "Análise IA":
+            from ui.vision import render as render_ia
+            render_ia(None, backend, token)
         else:
             VIEWS[page](backend,token)
     except PermissionError:

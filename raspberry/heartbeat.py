@@ -30,6 +30,10 @@ class Heartbeat:
             self.snapshot = {k:config[k] for k in ('device_id','interval_seconds','critical_level_cm','hysteresis_cm')}
             self.snapshot.update(api_url=config.get('api_url',''), pending=pending,
                                  sampled_at=datetime.now(timezone.utc).isoformat())
+            self.snapshot.update(source_mode=config.get('source_mode', 'synthetic'),
+                                 calibration=config.get('calibration'),
+                                 last_success=config.get('_last_success'), last_error=config.get('_last_error', ''),
+                                 camera_status=config.get('_camera_status', 'não utilizada'))
             try:
                 disk = shutil.disk_usage(config['runtime_dir'])
                 self.snapshot.update(disk_free_bytes=disk.free, disk_total_bytes=disk.total)
