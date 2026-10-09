@@ -94,6 +94,14 @@ def device_status(client):
     b.metric("Limite informado", f"{beat['critical_level_cm']:g} cm")
     c.metric("Registros pendentes", beat["pending"])
     st.metric("Temperatura do processador", "Indisponível" if beat["cpu_c"] is None else f"{beat['cpu_c']:.1f} °C")
+    free, total = beat.get("disk_free_bytes"), beat.get("disk_total_bytes")
+    if isinstance(free, (int,float)) and isinstance(total, (int,float)) and total > 0 and 0 <= free <= total:
+        st.metric("Espaço livre na Raspberry", f"{free / 1024**3:.2f} GiB")
+        st.caption(f"Volume de armazenamento: {total / 1024**3:.2f} GiB no total.")
+        if free / total < 0.1:
+            st.warning("Menos de 10% de espaço livre. Copie os backups para outro dispositivo e revise o armazenamento.")
+    else:
+        st.caption("Espaço em disco não informado pelo coletor.")
     st.caption("Fila e parâmetros observados em " + timestamp(pd.Timestamp(beat["sampled_at"])) + ". Durante um envio longo, esses valores podem ainda refletir o início do ciclo.")
 
 

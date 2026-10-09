@@ -182,3 +182,8 @@ medição. Consulte docs/SINCRONIZACAO.md na raiz do projeto.
 Retenção local: cópias de imagens confirmadas com mais de 10 dias são limpas
 na inicialização do coletor contínuo e a cada 24 horas. Medições, alertas e
 pendências são preservados. Guia: docs/RETENCAO.md na raiz do projeto.
+
+
+Backup e espaço em disco: deploy/backup.py cria ZIP verificável dos bancos,
+configuração e imagens pendentes. O painel mostra espaço livre via heartbeat.
+Consulte docs/BACKUP.md para criação, cópia e restauração manual.

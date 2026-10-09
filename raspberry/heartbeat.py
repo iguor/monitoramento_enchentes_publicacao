@@ -5,6 +5,7 @@ import logging
 import math
 from pathlib import Path
 import threading
+import shutil
 from urllib.request import Request, urlopen
 
 
@@ -29,6 +30,11 @@ class Heartbeat:
             self.snapshot = {k:config[k] for k in ('device_id','interval_seconds','critical_level_cm','hysteresis_cm')}
             self.snapshot.update(api_url=config.get('api_url',''), pending=pending,
                                  sampled_at=datetime.now(timezone.utc).isoformat())
+            try:
+                disk = shutil.disk_usage(config['runtime_dir'])
+                self.snapshot.update(disk_free_bytes=disk.free, disk_total_bytes=disk.total)
+            except OSError:
+                self.snapshot.update(disk_free_bytes=None, disk_total_bytes=None)
 
     def start(self):
         self.thread.start()

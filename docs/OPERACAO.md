@@ -68,3 +68,19 @@ Sintaxe PowerShell e encaminhamento de ações do menu foram verificados localme
 A abertura interativa do SSH e o gerenciamento real pelo systemd precisam ser
 validados na máquina Windows e na Raspberry do usuário. Não foram alterados os
 serviços ativos pelo assistente.
+
+
+## Backup pelo menu
+
+Atualize deploy/controle.py e deploy/backup.py na Raspberry. Abra o menu com
+python3 ~/monitoramento_enchentes/deploy/controle.py e use:
+
+1. Opção 3: parar API e coletor.
+2. Opção 8: criar backup. O menu recusa se o estado de algum serviço não for inactive.
+3. Opção 2: retomar os serviços, mesmo se o backup falhar.
+4. Opção 9: verificar o ZIP mais recente em runtime/backups (pode ser feito com serviços ativos).
+
+A opção 9 escolhe pela data de modificação e confere o conteúdo; não restaura nem
+apaga dados. Processos Python manuais não são detectados pelo estado dos serviços:
+encerre-os antes. A verificação dos serviços não impede que outro terminal os inicie;
+não faça alterações durante a cópia. Nenhum backup é enviado ao Windows automaticamente.

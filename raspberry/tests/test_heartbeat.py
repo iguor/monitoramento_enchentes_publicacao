@@ -9,9 +9,22 @@ from urllib.request import Request, urlopen
 from urllib.error import HTTPError
 sys.path.insert(0,str(Path(__file__).resolve().parents[2]/"backend"))
 from server import create_server, connection
-from heartbeat import temperature
+from heartbeat import temperature, Heartbeat
+from unittest.mock import patch
 
 class HeartbeatTests(unittest.TestCase):
+    def test_disk_unavailable_preserves_telemetry(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            beat=Heartbeat(Path(tmp)/"unused-token")
+            config=dict(device_id="pi-001",interval_seconds=600,critical_level_cm=270,hysteresis_cm=10,runtime_dir=Path(tmp))
+            beat.update(config,3)
+            self.assertGreater(beat.snapshot["disk_total_bytes"],0)
+            with patch("heartbeat.shutil.disk_usage",side_effect=OSError("disk unavailable")):
+                beat.update(config,4)
+            self.assertIsNone(beat.snapshot["disk_free_bytes"])
+            self.assertEqual(beat.snapshot["pending"],4)
+            self.assertEqual(beat.snapshot["interval_seconds"],600)
+
     def test_temperature_optional(self):
         with tempfile.TemporaryDirectory() as tmp:
             p=Path(tmp)/"temp"
