@@ -254,3 +254,8 @@ e temperatura disponíveis no modo conectado. Consulte docs/TELEMETRIA.md.
 Sincronização independente: o coletor agora tenta enviar a fila durante a espera
 entre coletas, a cada 15 segundos após a tentativa anterior. Não exige uma nova
 medição. Consulte docs/SINCRONIZACAO.md na raiz do projeto.
+
+
+Retenção local: cópias de imagens confirmadas com mais de 10 dias são limpas
+na inicialização do coletor contínuo e a cada 24 horas. Medições, alertas e
+pendências são preservados. Guia: docs/RETENCAO.md na raiz do projeto.

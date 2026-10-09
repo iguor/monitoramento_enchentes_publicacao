@@ -15,6 +15,7 @@ from source import level_for, make_image
 from storage import Storage
 from sync import synchronize
 from heartbeat import Heartbeat
+from retention import scheduled as retention_check
 
 SYNC_INTERVAL_SECONDS = 15
 
@@ -24,6 +25,7 @@ def wait_for_collection(config, store, path, interval_override, stop, heartbeat=
     finished = time.monotonic()
     next_sync = finished + SYNC_INTERVAL_SECONDS
     while not stop.is_set():
+        retention_check(config, store)
         try:
             reload_controls(config, path, interval_override)
         except (OSError, ValueError):
@@ -119,6 +121,7 @@ def main():
             return 0
         logging.info("Dispositivo %s | origem synthetic | cenário %s | API %s", config["device_id"], config["scenario"], config.get("api_url") or "desativada")
         if not args.once:
+            retention_check(config, store)
             heartbeat = Heartbeat(Path(__file__).resolve().parents[1] / "backend/runtime/control-token.txt")
             heartbeat.update(config, store.summary()["envios_pendentes"])
             heartbeat.start()
