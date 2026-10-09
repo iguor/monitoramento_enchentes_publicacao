@@ -1,0 +1,7 @@
+Experimento,IoU Água,IoU Margem,IoU Vegetação,IoU Fundo
+4 classes 256x256 (baseline),0.7,0.32,0.04,0.59
+4 classes 512x512 + augmentation,0.68,0.34,0.03,0.57
+Fine-tuning,0.7,0.32,0.02,0.57
+4 classes + pesos de classe,0.46,0.18,0.07,0.32
+2 classes 256x256,0.68,,,
+2 classes + MobileNetV2 + augmentation,0.61,,,
