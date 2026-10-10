@@ -8,9 +8,10 @@ import time
 import numpy as np
 from PIL import Image, ImageOps, ImageDraw
 from .calibration import validate
+from segmentation_media import COLORS
 
 MODEL = Path(__file__).with_name('unet_iarah_model.tflite')
-PALETTE = np.array([[35, 45, 65], [55, 150, 70], [160, 110, 70], [35, 155, 235]], dtype=np.uint8)
+PALETTE = np.array(COLORS, dtype=np.uint8)
 
 
 def png(image):

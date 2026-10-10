@@ -73,9 +73,11 @@ def validate(data):
     return image
 
 
-def create_server(database, port=8000, config_path=None):
+def create_server(database, port=8000, config_path=None, analysis_database=None, project='iarah-c569a'):
     database = Path(database)
     database.parent.mkdir(parents=True, exist_ok=True)
+    import analysis_store
+    analysis_database = Path(analysis_database) if analysis_database else database.parent/'analyses.sqlite3'
     config_store = ConfigStore(config_path, database.parent / "control-token.txt") if config_path is not None else None
     with connection(database) as db:
         db.execute("CREATE TABLE IF NOT EXISTS heartbeats (device_id TEXT PRIMARY KEY, received_at TEXT NOT NULL, payload TEXT NOT NULL)")
@@ -99,6 +101,24 @@ def create_server(database, port=8000, config_path=None):
         def do_GET(self):
             url = urlsplit(self.path)
             query = parse_qs(url.query)
+            if url.path in ('/analyses', '/analysis-image'):
+                device = query.get('device_id',['pi-001'])[0]
+                try:
+                    if url.path == '/analyses':
+                        return self.reply(200, {'analyses':analysis_store.records(project,device,analysis_database)})
+                    kind=query.get('kind',['image_base64'])[0]
+                    if kind not in ('image_base64','mask_base64','overlay_base64'):
+                        raise ValueError('Imagem inválida')
+                    result=analysis_store.result(project,device,query.get('id',[''])[0],analysis_database)
+                    content=base64.b64decode(result[kind])
+                    self.send_response(200)
+                    self.send_header('Content-Type','image/png')
+                    self.send_header('Content-Length',str(len(content)))
+                    self.end_headers()
+                    self.wfile.write(content)
+                    return
+                except (OSError,ValueError,KeyError):
+                    return self.reply(404,{'error':'Análise ou imagem indisponível'})
             if url.path == '/firebase-status':
                 from firebase_sync import status
                 return self.reply(200, status(database))
@@ -239,8 +259,10 @@ if __name__ == "__main__":
     parser.add_argument("--port", type=int, default=8000)
     parser.add_argument("--database", type=Path, default=Path(__file__).parent / "runtime/received.sqlite3")
     parser.add_argument("--config", type=Path, default=Path(__file__).resolve().parents[1] / "raspberry/config.json")
+    parser.add_argument('--analysis-database',type=Path,default=Path(__file__).resolve().parents[1]/'runtime/analyses.sqlite3')
+    parser.add_argument('--project',default='iarah-c569a')
     args = parser.parse_args()
-    server = create_server(args.database, args.port, args.config)
+    server = create_server(args.database, args.port, args.config,args.analysis_database,args.project)
     print(f"API local: http://127.0.0.1:{server.server_port}", flush=True)
     try:
         server.serve_forever()

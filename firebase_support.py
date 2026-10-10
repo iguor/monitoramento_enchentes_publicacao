@@ -1,5 +1,5 @@
 """Configuração do SDK oficial, compartilhada por processos confiáveis do servidor."""
-from dataclasses import dataclass
+from dataclasses import dataclass,field
 import hashlib
 import json
 import os
@@ -17,6 +17,7 @@ class Settings:
     web_api_key: str = ''
     storage_bucket: str = ''
     service_account: str = ''
+    service_account_json: str = field(default='',repr=False)
 
     @classmethod
     def load(cls):
@@ -38,12 +39,13 @@ def app(settings):
     import firebase_admin
     from firebase_admin import credentials
     # Reutiliza o cliente do SDK entre sessões, sem compartilhar tokens de usuários.
-    name = 'iarah-' + hashlib.sha256(repr(settings).encode()).hexdigest()[:16]
+    name = 'iarah-' + hashlib.sha256((repr(settings)+settings.service_account_json).encode()).hexdigest()[:16]
     try:
         return firebase_admin.get_app(name)
     except ValueError:
-        credential = credentials.Certificate(settings.service_account) if settings.service_account else credentials.ApplicationDefault()
-        if settings.service_account and credential.project_id != settings.project_id:
+        credential = (credentials.Certificate(json.loads(settings.service_account_json)) if settings.service_account_json
+                      else credentials.Certificate(settings.service_account) if settings.service_account else credentials.ApplicationDefault())
+        if (settings.service_account or settings.service_account_json) and credential.project_id != settings.project_id:
             raise ValueError('A conta de serviço pertence a outro projeto Firebase.')
         return firebase_admin.initialize_app(credential, {
             'projectId': settings.project_id, 'databaseURL': settings.database_url,

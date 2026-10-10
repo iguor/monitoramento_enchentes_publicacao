@@ -32,6 +32,21 @@ class ApiClient:
         with urlopen(self.endpoint + '/mask?' + urlencode({'device_id': self.device, 'id': identifier}), timeout=10) as response:
             return response.read(200_001)
 
+    def analyses(self):
+        try:
+            with urlopen(self.endpoint+'/analyses?'+urlencode({'device_id':self.device}),timeout=10) as response:
+                return json.load(response)['analyses']
+        except HTTPError as exc:
+            if exc.code == 404:
+                return []  # API anterior à segmentação sem calibração.
+            raise ConnectionError('Análises indisponíveis') from exc
+        except (OSError,KeyError,ValueError) as exc:
+            raise ConnectionError('Análises indisponíveis') from exc
+
+    def analysis_image(self,name,kind='image_base64'):
+        with urlopen(self.endpoint+'/analysis-image?'+urlencode({'device_id':self.device,'id':name,'kind':kind}),timeout=10) as response:
+            return response.read(1_000_001)
+
     def configuration(self):
         return self._configuration_request(Request(self.endpoint + "/configuration?" + urlencode({"device_id": self.device})))
 

@@ -10,6 +10,7 @@ import signal
 import sqlite3
 import sys
 import threading
+from urllib.parse import quote
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from firebase_support import Settings, app as firebase_app
@@ -54,7 +55,15 @@ class Publisher:
         self.bucket = storage.bucket(app=self.app) if self.settings.storage_bucket else None
 
     def publish_analysis(self, metadata, result):
+        from segmentation_media import previews
         record=dict(metadata)
+        preview=dict(previews(result),timestamp_ms=metadata['timestamp_ms'])
+        def keep_latest(current):
+            values=dict(current or {})
+            values[metadata['id']]=preview
+            return dict(sorted(values.items(),key=lambda item:(item[1]['timestamp_ms'],item[0]))[-4:])
+        self.db.reference('previews/'+metadata['device_id'],app=self.app).transaction(keep_latest)
+        record['images_location']='rtdb_preview'
         if self.bucket is not None:
             prefix=f"analises/{metadata['device_id']}/{metadata['id']}"
             for field,suffix in [('image_base64','.png'),('mask_base64','-mask.png'),('overlay_base64','-overlay.png')]:
@@ -68,14 +77,24 @@ class Publisher:
         record.update(timestamp_ms=int(datetime.fromisoformat(metadata['timestamp']).timestamp()*1000),
                       nivel_m=metadata['nivel_cm']/100, limite_ultrapassado=metadata['nivel_cm'] >= metadata['critical_level_cm'],
                       images_location='local_api')
+        analysis = metadata.get('analysis', {})
+        # Campos da modelagem do TCC. Informações não medidas não recebem valores fictícios.
+        record['metadados'] = dict(id_medicao=identifier,
+                                  tempo_inferencia_ms=analysis.get('inference_ms'),
+                                  temperatura_cpu=metadata.get('cpu_temperature_c'),
+                                  condicao_luminosidade=metadata.get('lighting_condition'),
+                                  origem=metadata.get('source'))
         if self.bucket is not None:
             prefix = f'imagens/{device}/{identifier}'
             self.bucket.blob(prefix+'.png').upload_from_string(image, content_type='image/png', timeout=15, retry=None)
             self.bucket.blob(prefix+'-mask.png').upload_from_string(base64.b64decode(metadata['mask_base64']), content_type='image/png', timeout=15, retry=None)
             record.update(image_path=prefix+'.png', mask_path=prefix+'-mask.png', images_location='firebase_storage')
+            # URL identifica o objeto privado; o painel lê via SDK autenticado.
+            record['imagem_url'] = 'https://storage.googleapis.com/'+quote(self.bucket.name, safe='')+'/'+quote(prefix+'.png', safe='/')
         updates = {f'medicoes/{device}/{identifier}': record}
         if metadata['alert_triggered']:
-            updates[f'alertas/{device}/{identifier}'] = dict(id_medicao=identifier, nivel_cm=metadata['nivel_cm'],
+            updates[f'alertas/{device}/{identifier}'] = dict(id=identifier, id_medicao=identifier, nivel_cm=metadata['nivel_cm'],
+                timestamp_alerta=metadata['timestamp'],
                 timestamp=metadata['timestamp'], mensagem='Nível crítico atingido', notificacao_status='nao_configurada')
         # Chave estável: uma repetição da fila não cria uma segunda medição/alerta.
         self.db.reference('/', app=self.app).update(updates)
@@ -131,6 +150,7 @@ if __name__ == '__main__':
     parser.add_argument('--config', type=Path, default=Path(__file__).resolve().parents[1]/'raspberry/config.json')
     parser.add_argument('--once', action='store_true')
     parser.add_argument('--status', action='store_true')
+    parser.add_argument('--analysis-database', type=Path, default=Path(__file__).resolve().parents[1]/'runtime/analyses.sqlite3')
     args = parser.parse_args()
     if not args.database.exists():
         parser.exit(1, 'Inicie a API local primeiro.\n')
@@ -146,7 +166,11 @@ if __name__ == '__main__':
     while not stop.is_set():
         try:
             publisher.controls(args.database, args.config)
-            print(json.dumps(dict(enviados=synchronize(args.database, publisher), **status(args.database))), flush=True)
+            import analysis_store
+            from config_store import ConfigStore
+            device=ConfigStore(args.config,args.database.parent/'control-token.txt').public()['device_id']
+            analyses=analysis_store.synchronize(publisher.settings.project_id,device,publisher,args.analysis_database)
+            print(json.dumps(dict(enviados=synchronize(args.database, publisher),analises_enviadas=analyses['enviados'],analises_pendentes=analyses['pendentes'], **status(args.database))), flush=True)
         except Exception as exc:
             logging.error('Sincronização Firebase indisponível; nova tentativa em 15 segundos (%s)', type(exc).__name__)
             if args.once:

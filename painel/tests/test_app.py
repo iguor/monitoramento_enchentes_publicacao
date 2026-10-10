@@ -1,5 +1,6 @@
 from pathlib import Path
 import unittest
+from unittest.mock import patch
 from streamlit.testing.v1 import AppTest
 APP=Path(__file__).resolve().parents[1]/"app.py"
 
@@ -12,6 +13,21 @@ def login(app,email="adm@demo.com",password="Adm@12345"):
 
 class AppTests(unittest.TestCase):
     def new(self):return AppTest.from_file(str(APP),default_timeout=30).run()
+
+    def test_login_timeout_is_visible_and_logout_restores_layout(self):
+        app = self.new()
+        def login_style():
+            return any('stSidebarCollapsedControl' in item.proto.body for item in app.get('html'))
+        self.assertTrue(login_style())
+        with patch('services.login_attempt.authenticate', side_effect=TimeoutError('Prazo de login excedido')):
+            login(app)
+        self.assertEqual(app.error[0].value, 'Prazo de login excedido')
+        self.assertFalse(app.session_state['authenticated'])
+        login(app)
+        self.assertFalse(login_style())
+        button(app, 'Sair').click().run()
+        self.assertTrue(login_style())
+        self.assertFalse(app.sidebar.radio)
 
     def test_login_and_all_pages(self):
         app=self.new()

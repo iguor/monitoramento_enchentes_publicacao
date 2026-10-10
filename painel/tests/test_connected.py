@@ -48,7 +48,7 @@ class ConnectedTests(unittest.TestCase):
                         self.assertFalse(app.exception,page)
                         if page == "Dashboard":
                             self.assertFalse(app.metric)
-                            self.assertTrue(any('Nenhuma medição para esta origem' in i.value for i in app.info))
+                            self.assertTrue(any('Nenhuma medição' in i.value for i in app.info))
                     with patch("services.api_client.urlopen",side_effect=OSError("offline")):
                         app.sidebar.radio[0].set_value("Home").run()
                         self.assertTrue(app.error)

@@ -4,11 +4,16 @@ Painel Streamlit e coletor Raspberry Pi para estudar a estimativa do nível da �
 com visão computacional. O projeto integra segmentação U-Net/TFLite, calibração,
 armazenamento SQLite, sincronização offline e visualização pela API local.
 
-**Estado da entrega de 09/10/2026:** integração local da IA implementada e testada.
-Firebase e notificações externas serão configurados na próxima etapa. A câmera
-CSI tem adaptador implementado, mas ainda não foi validada fisicamente. As contas
-são locais ao protótipo. Precisão em centímetros e desempenho na Raspberry ainda
-precisam de ensaios com imagens originais e régua física.
+**Atualização de 10/10/2026:** instalação completa da IA, API e painel na Raspberry,
+login Firebase (perfil ADM/Visitante por claim) e cópia do painel preparada para Streamlit Cloud.
+Firebase já recebe análises; as quatro últimas imagens e máscaras têm prévias
+remotas para consulta mesmo com a Raspberry desligada. A Home separa fundo,
+vegetação, margem e água. Câmera física, calibração em centímetros e desempenho
+real na Pi ainda dependem da validação no equipamento. Notificações externas
+continuam pendentes.
+
+Para instalar hoje, siga o [guia de instalação na Raspberry e publicação](docs/RASPBERRY_COMPLETA.md).
+Na nuvem (Streamlit Cloud) o acesso é somente por contas do Firebase Authentication; não há senha compartilhada no código.
 
 ## Começar pelo computador
 

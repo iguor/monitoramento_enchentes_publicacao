@@ -103,12 +103,17 @@ def action(choice):
 
 
 def main():
+    global SERVICES
+    if (ROOT/'runtime/raspberry.env').exists():
+        for service in ('enchentes-painel.service','enchentes-firebase.service'):
+            if Path('/etc/systemd/system',service).exists():
+                SERVICES.append(service)
     while True:
         print("""\nMONITORAMENTO DE ENCHENTES
 1. Ver estado dos serviços e início automático
-2. Iniciar API e coletor
-3. Parar API e coletor
-4. Reiniciar API e coletor
+2. Iniciar serviços do sistema
+3. Parar serviços do sistema
+4. Reiniciar serviços do sistema
 5. Acompanhar logs (Ctrl+C retorna)
 6. Ativar início automático
 7. Desativar início automático

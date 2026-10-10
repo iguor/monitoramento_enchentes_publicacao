@@ -70,14 +70,29 @@ def collect(config, store):
     else:
         from vision_source import analyze_capture
         output = analyze_capture(config, cycle)
+        captured_at=config.get('_capture_timestamp',captured_at)
+        import analysis_store
+        identifier = uuid.uuid4().hex
+        output.update(id=identifier,timestamp=captured_at)
+        acquisition=config.get('_acquisition',mode)
+        analysis_store.save(output, config.get('firebase_project_id','iarah-c569a'),config['device_id'],
+                            config.get('_source_name','Imagem local'),
+                            config.get('analysis_database',analysis_store.DATABASE),
+                            processing_site='raspberry',acquisition=acquisition)
+        config['_last_analysis'] = captured_at
+        config['_last_water_fraction'] = output['analysis']['water_fraction']
+        config['_analysis_pending'] = analysis_store.summary(config.get('firebase_project_id','iarah-c569a'),config['device_id'],
+                                                          config.get('analysis_database',analysis_store.DATABASE))['analises_pendentes']
         if not output['analysis']['valid']:
-            raise ValueError(output['analysis']['reason'])
+            logging.info('Segmentação salva | origem %s | água %.1f%% | %s',acquisition,100*output['analysis']['water_fraction'],output['analysis']['reason'])
+            return None, False
         level = output['analysis']['nivel_cm']
         content = base64.b64decode(output['image_base64'])
         extra = {key: output[key] for key in ('analysis', 'mask_base64')}
-        extra['analysis']['acquisition'] = mode
-        extra['analysis']['timestamp_kind'] = 'capture' if mode == 'camera' else 'processing'
-    identifier = uuid.uuid4().hex
+        extra['analysis']['acquisition'] = acquisition
+        extra['analysis']['timestamp_kind'] = 'capture' if acquisition == 'camera' else 'processing'
+        mode = acquisition
+    identifier = uuid.uuid4().hex if mode == 'synthetic' else output['id']
     relative = Path("images") / f"{identifier}.png"
     target = config["runtime_dir"] / relative
     target.parent.mkdir(parents=True, exist_ok=True)
@@ -102,7 +117,7 @@ def collect(config, store):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--config", type=Path, default=Path(__file__).with_name("config.json"))
-    parser.add_argument("--source", choices=["synthetic", "images", "camera"], help="Fonte de imagem; IA exige calibração")
+    parser.add_argument("--source", choices=["synthetic", "images", "camera", "auto"], help="Auto usa a câmera conectada ou as imagens de teste")
     parser.add_argument("--input-dir", type=Path, help="Pasta de imagens para reprodução periódica")
     parser.add_argument("--scenario", choices=["normal", "subida", "transbordamento"])
     parser.add_argument("--interval", type=float, help="Intervalo entre ciclos, em segundos")
@@ -138,7 +153,8 @@ def main():
         signal.signal(sig, lambda *_: stop.set())
     try:
         if args.status:
-            print(store.summary())
+            import analysis_store
+            print(dict(**store.summary(),**analysis_store.summary(config['firebase_project_id'],config['device_id'],config['analysis_database'])))
             return 0
         if args.sync_only:
             print({"enviados": synchronize(config, store), **store.summary()})
@@ -159,7 +175,8 @@ def main():
                     heartbeat.update(config, store.summary()["envios_pendentes"])
                 reading, alert = collect(config, store)
                 config["_last_error"] = ""
-                logging.info("Nível %.1f cm | imagem %s | novo alerta: %s", reading["nivel_cm"], reading["image_path"], alert)
+                if reading is not None:
+                    logging.info("Nível %.1f cm | imagem %s | novo alerta: %s", reading["nivel_cm"], reading["image_path"], alert)
                 logging.info("Registros enviados: %s", synchronize(config, store, budget_seconds=5, stop=stop))
                 if heartbeat:
                     heartbeat.update(config, store.summary()["envios_pendentes"])

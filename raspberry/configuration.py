@@ -34,8 +34,12 @@ def load_config(path):
         if parsed.scheme != "http" or parsed.hostname not in ("127.0.0.1", "localhost") or parsed.path not in ("", "/") or parsed.query or parsed.fragment or parsed.username:
             raise ValueError("Use uma API HTTP local via 127.0.0.1 ou localhost; acesso remoto por túnel SSH")
     data['source_mode'] = data.get('source_mode', 'synthetic')
-    if data['source_mode'] not in ('synthetic', 'images', 'camera'):
+    if data['source_mode'] not in ('synthetic', 'images', 'camera', 'auto'):
         raise ValueError('Fonte inválida')
     data['calibration'] = validate_calibration(data.get('calibration', DEFAULT))
     data['input_dir'] = (path.parent / data.get('input_dir', '../ia/input')).resolve()
+    data['analysis_database'] = (path.parent / data.get('analysis_database', '../runtime/analyses.sqlite3')).resolve()
+    from firebase_support import identifier
+    data['firebase_project_id'] = data.get('firebase_project_id', 'iarah-c569a')
+    identifier(data['device_id'])
     return data

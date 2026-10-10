@@ -23,6 +23,14 @@ class FirebaseClient:
         self.backend.current_user(self.token)
         return self.backend.db.reference(path, app=self.backend.app)
 
+    def _get(self,path):
+        try:
+            return self._reference(path).get()
+        except PermissionError:
+            raise
+        except Exception:
+            raise ConnectionError('Não foi possível consultar o Firebase') from None
+
     def readings(self):
         try:
             rows = self._reference('medicoes/'+self.device).order_by_child('timestamp_ms').limit_to_last(10001).get() or {}
@@ -46,7 +54,10 @@ class FirebaseClient:
         identifier(name)
         if kind not in ('image_base64','mask_base64','overlay_base64'):
             raise ValueError('Imagem inválida')
-        metadata=self._reference('analises/'+self.device+'/'+name).get()
+        preview=self._get('previews/'+self.device+'/'+name)
+        if preview and kind in preview:
+            return base64.b64decode(preview[kind],validate=True)
+        metadata=self._get('analises/'+self.device+'/'+name)
         if not metadata:
             raise OSError('Análise inexistente')
         if metadata.get('images_location') == 'firebase_storage' and self.publisher.bucket:
@@ -101,7 +112,7 @@ class FirebaseClient:
         return self._image(name, mask=True)
 
     def configuration(self):
-        result = self._reference('configuracoes/'+self.device).get()
+        result = self._get('configuracoes/'+self.device)
         if not result:
             raise ValueError('Configuração não sincronizada. Inicie backend/firebase_sync.py.')
         return result
@@ -126,7 +137,7 @@ class FirebaseClient:
         return self._reference('configuracoes/'+self.device).transaction(update)
 
     def heartbeat(self):
-        beat = self._reference('dispositivos/'+self.device).get()
+        beat = self._get('dispositivos/'+self.device)
         if not beat:
             return dict(heartbeat=None, active=False)
         age = max(0, (datetime.now(timezone.utc)-datetime.fromisoformat(beat['received_at'])).total_seconds())

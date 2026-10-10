@@ -13,6 +13,7 @@ if __name__ == '__main__':
         env.pop('MONITORAMENTO_API_URL', None)
         env.pop('MONITORAMENTO_AUTH', None)
         env.pop('MONITORAMENTO_FONTE', None)
+        env.pop('MONITORAMENTO_DEPLOYMENT', None)
         result = subprocess.run([sys.executable, '-m', 'unittest', 'discover', '-s', 'tests', '-v'], cwd=ROOT/folder, env=env)
         if result.returncode:
             failures.append(folder)

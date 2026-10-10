@@ -26,7 +26,7 @@ def connection(database=DATABASE):
         db.close()
 
 
-def save(result, project, device, source_name, database=DATABASE):
+def save(result, project, device, source_name, database=DATABASE, processing_site='panel', acquisition='upload'):
     identifier(device); identifier(result['id'])
     details=result['analysis']
     for field, maximum in [('image_base64',1_000_000),('mask_base64',200_000),('overlay_base64',200_000)]:
@@ -35,7 +35,8 @@ def save(result, project, device, source_name, database=DATABASE):
             raise ValueError('Imagem da análise inválida')
     metadata=dict(id=result['id'],device_id=device,source='ia',source_name=source_name,
                   timestamp=result['timestamp'],timestamp_ms=int(datetime.fromisoformat(result['timestamp']).timestamp()*1000),
-                  timestamp_kind='processing',processing_site='panel',
+                  timestamp_kind='capture' if acquisition == 'camera' else 'processing',
+                  processing_site=processing_site,acquisition=acquisition,
                   water_fraction=details['water_fraction'],inference_ms=details['inference_ms'],
                   model_sha256=details['model_sha256'],calibrated=bool(details['valid']),
                   reason=details['reason'],images_location='panel_local')
@@ -44,6 +45,19 @@ def save(result, project, device, source_name, database=DATABASE):
         db.execute('INSERT OR IGNORE INTO analyses (project_id,device_id,id,metadata,result) VALUES (?,?,?,?,?)',
                    (project,device,result['id'],json.dumps(metadata,allow_nan=False),json.dumps(result,allow_nan=False)))
     return result['id']
+
+
+def records(project, device, database=DATABASE):
+    identifier(device)
+    with connection(database) as db:
+        rows=db.execute('SELECT metadata FROM analyses WHERE project_id=? AND device_id=? ORDER BY json_extract(metadata,\'$.timestamp_ms\') DESC LIMIT 1000', (project,device)).fetchall()
+    return [json.loads(row[0]) for row in rows]
+
+
+def summary(project, device, database=DATABASE):
+    with connection(database) as db:
+        total,pending=db.execute("SELECT COUNT(*),COALESCE(SUM(status='pending'),0) FROM analyses WHERE project_id=? AND device_id=?",(project,device)).fetchone()
+    return dict(analises=total,analises_pendentes=pending)
 
 
 def result(project, device, name, database=DATABASE):

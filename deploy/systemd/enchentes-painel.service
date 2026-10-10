@@ -1,0 +1,22 @@
+# Exemplo para igornathan. O instalador gera caminhos e usuário automaticamente.
+[Unit]
+Description=IARAH - painel local Streamlit
+After=network.target enchentes-api.service
+StartLimitIntervalSec=0
+
+[Service]
+Type=simple
+User=igornathan
+WorkingDirectory=/home/igornathan/monitoramento_enchentes
+EnvironmentFile=/home/igornathan/monitoramento_enchentes/runtime/raspberry.env
+Environment=MONITORAMENTO_AUTH=prototype
+Environment=MONITORAMENTO_FONTE=api
+Environment=MONITORAMENTO_API_URL=http://127.0.0.1:8000
+ExecStart=/home/igornathan/monitoramento_enchentes/.venv/bin/python -m streamlit run app.py --server.address 0.0.0.0 --server.port 8501 --server.headless true
+Restart=on-failure
+RestartSec=10
+UMask=0077
+NoNewPrivileges=true
+
+[Install]
+WantedBy=multi-user.target

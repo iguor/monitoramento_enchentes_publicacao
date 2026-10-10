@@ -15,6 +15,28 @@ from firebase_sync import synchronize, status, prepare, Publisher
 
 
 class FirebaseQueueTests(unittest.TestCase):
+    def test_analysis_preview_keeps_only_latest_four(self):
+        from io import BytesIO
+        from PIL import Image
+        buffer=BytesIO();Image.new('RGB',(256,256),(35,155,235)).save(buffer,format='PNG')
+        image=base64.b64encode(buffer.getvalue()).decode()
+        publisher=Publisher.__new__(Publisher)
+        publisher.db=Mock();publisher.bucket=None;publisher.app='app'
+        current={}
+        def transaction(update):
+            nonlocal current
+            current=update(current)
+            return current
+        publisher.db.reference.return_value.transaction.side_effect=transaction
+        for index in (4,1,3,2,5,0):
+            publisher.publish_analysis(dict(device_id='pi-001',id=str(index),timestamp_ms=index),
+                                       dict(image_base64=image,mask_base64=image,overlay_base64=image))
+        self.assertEqual(set(current),{'2','3','4','5'})
+        actual=Image.open(BytesIO(base64.b64decode(current['5']['mask_base64']))).convert('RGB')
+        expected=Image.open(BytesIO(buffer.getvalue())).convert('RGB')
+        self.assertEqual(actual.tobytes(),expected.tobytes())
+        self.assertEqual(publisher.db.reference.return_value.set.call_args.args[0]['images_location'],'rtdb_preview')
+
     def test_cloud_controls_apply_and_heartbeat_keeps_updating(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
@@ -68,6 +90,7 @@ class FirebaseQueueTests(unittest.TestCase):
         publisher = Publisher.__new__(Publisher)
         publisher.db = Mock()
         publisher.bucket = Mock()
+        publisher.bucket.name = 'iarah-test.appspot.com'
         publisher.app = 'app'
         metadata = dict(id='reading', device_id='pi-001', timestamp=datetime.now(timezone.utc).isoformat(),
                         nivel_cm=280, critical_level_cm=270, alert_triggered=True, source='ia',
@@ -78,6 +101,10 @@ class FirebaseQueueTests(unittest.TestCase):
         self.assertNotIn('mask_base64',record)
         self.assertNotIn('image_base64',record)
         self.assertEqual(record['nivel_m'],2.8)
+        self.assertEqual(record['metadados']['id_medicao'], 'reading')
+        self.assertIsNone(record['metadados']['temperatura_cpu'])
+        self.assertEqual(record['imagem_url'], 'https://storage.googleapis.com/iarah-test.appspot.com/imagens/pi-001/reading.png')
+        self.assertEqual(updates['alertas/pi-001/reading']['timestamp_alerta'], metadata['timestamp'])
         self.assertEqual(record['images_location'],'firebase_storage')
         self.assertEqual(updates['alertas/pi-001/reading']['notificacao_status'],'nao_configurada')
         publisher.bucket.blob.assert_any_call('imagens/pi-001/reading.png')

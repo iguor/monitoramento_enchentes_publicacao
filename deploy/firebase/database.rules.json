@@ -30,6 +30,9 @@
         ".read": "auth != null"
       }
     },
+    "previews": {
+      "$device": {".read": "auth != null"}
+    },
     "analises": {
       "$device": {
         ".read": "auth != null",

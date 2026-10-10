@@ -1,2 +1,4 @@
 # Dependências do painel; mantém a instalação e publicação pela raiz.
 -r painel/requirements.txt
+firebase-admin==7.7.0
+-r raspberry/requirements-ia.txt

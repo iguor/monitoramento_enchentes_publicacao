@@ -1,6 +1,7 @@
 """Login REST e autorização verificada; contas reais do Firebase Authentication."""
 from datetime import datetime, timezone
 import json
+import logging
 from pathlib import Path
 import secrets
 import sys
@@ -35,26 +36,37 @@ class FirebaseBackend:
                 return json.load(response)
         except HTTPError as exc:
             if exc.code == 400:
-                raise PermissionError('Acesso não permitido') from None
+                try:
+                    code = json.loads(exc.read()).get('error', {}).get('message', '')
+                except (ValueError, OSError):
+                    code = ''
+                if code in ('INVALID_LOGIN_CREDENTIALS', 'INVALID_PASSWORD', 'EMAIL_NOT_FOUND',
+                            'USER_DISABLED', 'INVALID_EMAIL', 'TOKEN_EXPIRED', 'INVALID_REFRESH_TOKEN'):
+                    raise PermissionError('Acesso não permitido') from None
+                logging.warning('Firebase login: configuração REST recusada (HTTP 400).')
             raise ConnectionError('Firebase Authentication indisponível') from None
         except (URLError, OSError, ValueError):
             raise ConnectionError('Não foi possível conectar ao Firebase Authentication') from None
 
     def authenticate(self, email, password):
         token = None
+        stage = 'autenticacao_email_senha'
         try:
             response = self._rest(email=email.strip(), password=password, returnSecureToken=True)
             token = secrets.token_urlsafe(32)
             self.sessions[token] = dict(id_token=response['idToken'], refresh_token=response['refreshToken'],
                                        expires=time.time()+int(response['expiresIn']))
+            stage = 'verificacao_token_e_perfil'
             user = self.current_user(token)
+            stage = 'registro_acesso'
             self._log(user['email'], 'Login permitido')
             return {'token': token, 'user': user}
         except PermissionError:
             if token:
                 self.sessions.pop(token, None)
             return None
-        except Exception:
+        except Exception as exc:
+            logging.warning('Firebase login falhou: etapa=%s tipo=%s', stage, type(exc).__name__)
             if token:
                 self.sessions.pop(token, None)
             raise ConnectionError('Não foi possível confirmar o login Firebase') from None
@@ -110,6 +122,9 @@ class FirebaseBackend:
 
     def list_users(self, token):
         self._admin(token)
+        return self._list_users()
+
+    def _list_users(self):
         try:
             records = self.auth.list_users(app=self.app).iterate_all()
             return [dict(uid=u.uid, email=u.email or '', name=u.display_name or u.email or u.uid,
@@ -119,6 +134,9 @@ class FirebaseBackend:
 
     def add_user(self, token, name, email, password, role):
         actor = self._admin(token)
+        return self._add_user(actor,name,email,password,role)
+
+    def _add_user(self,actor,name,email,password,role):
         if not name.strip() or len(password)<8 or role not in ('ADM', 'Visitante'):
             raise ValueError('Informe nome, senha com ao menos 8 caracteres e perfil válido.')
         try:
@@ -135,6 +153,9 @@ class FirebaseBackend:
 
     def delete_user(self, token, uid):
         actor = self._admin(token)
+        return self._delete_user(actor,uid)
+
+    def _delete_user(self,actor,uid):
         try:
             user = self.auth.get_user(uid, app=self.app)
             if uid == actor['uid'] or (user.custom_claims or {}).get('admin') is True:

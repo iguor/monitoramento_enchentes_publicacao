@@ -32,7 +32,7 @@ def output():
     _, details = estimate(probs, dict(DEFAULT, enabled=True, pixels_per_cm=2, reference_y=228))
     details.update(model_sha256='a'*64, inference_ms=12.5)
     picture = base64.b64encode(png(Image.new('RGB', (256, 256), 'blue'))).decode()
-    return dict(analysis=details, image_base64=picture, mask_base64=picture)
+    return dict(analysis=details, image_base64=picture, mask_base64=picture,overlay_base64=picture)
 
 
 class PipelineTests(unittest.TestCase):
@@ -74,6 +74,7 @@ class PipelineTests(unittest.TestCase):
             thread = threading.Thread(target=server.serve_forever, daemon=True)
             thread.start()
             config = load_config(config_path)
+            config['analysis_database']=root/'analyses.sqlite3'
             config['runtime_dir'].mkdir()
             config.update(api_url=f'http://127.0.0.1:{server.server_port}', token_path=root/'api/control-token.txt')
             store = Storage(root/'local.sqlite3')
@@ -108,9 +109,12 @@ class PipelineTests(unittest.TestCase):
                 invalid['analysis']['valid'] = False
                 invalid['analysis']['reason'] = 'Sem superfície'
                 with patch('vision_source.analyze_capture', return_value=invalid):
-                    with self.assertRaises(ValueError):
-                        collect(config, store)
+                    uncalibrated,alert=collect(config, store)
+                    self.assertIsNone(uncalibrated)
+                    self.assertFalse(alert)
                 self.assertEqual(store.summary()['medicoes'], 1)
+                import analysis_store
+                self.assertEqual(analysis_store.summary('iarah-c569a','pi-001',root/'analyses.sqlite3')['analises'],2)
             finally:
                 store.close()
                 server.shutdown()

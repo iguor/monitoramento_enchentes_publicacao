@@ -100,15 +100,18 @@ def device_status(client):
         st.success("Coletor com comunicação recente")
     else:
         st.warning("Coletor sem comunicação recente (mais de 35 segundos). Os valores abaixo são do último contato.")
-    st.caption("Último contato com a API: " + timestamp(pd.Timestamp(report["received_at"])))
+    st.caption("Último contato da Raspberry: " + timestamp(pd.Timestamp(report["received_at"])))
     a,b,c = st.columns(3)
     a.metric("Intervalo informado", f"{beat['interval_seconds']:g} s")
     b.metric("Limite informado", f"{beat['critical_level_cm']:g} cm")
     c.metric("Registros pendentes", beat["pending"])
+    st.metric('Análises aguardando envio ao Firebase',beat.get('analysis_pending',0))
     st.caption('Fonte do coletor: ' + beat.get('source_mode', 'não informada'))
     st.caption('Câmera: ' + beat.get('camera_status', 'não informada'))
     if beat.get('last_success'):
         st.caption('Última coleta válida: ' + timestamp(pd.Timestamp(beat['last_success'])))
+    if beat.get('last_analysis'):
+        st.caption('Última segmentação: '+timestamp(pd.Timestamp(beat['last_analysis'])))
     if beat.get('last_error'):
         st.error('Falha na última coleta: ' + beat['last_error'])
     st.metric("Temperatura do processador", "Indisponível" if beat.get("cpu_c") is None else f"{beat['cpu_c']:.1f} °C")
@@ -141,13 +144,21 @@ def live_data(page, client, backend, token):
 def render_data(page, client, backend, token):
     st.caption("Atualização automática a cada 10 segundos enquanto esta página estiver aberta.")
     st.button("Atualizar dados")
-    if page in ("Home", "Informações do Dispositivo"):
+    if page == "Informações do Dispositivo":
         device_status(client)
     if page == "Informações do Dispositivo":
         st.caption("O estado da câmera refere-se à última tentativa. O sinal de atividade confirma comunicação, não sucesso na coleta.")
         return
     data = client.readings()
-    analyses = client.analyses() if client.endpoint.startswith("firebase://") else []
+    analyses = client.analyses()
+    raspberry_analyses=[row for row in analyses if row.get('processing_site') == 'raspberry']
+    if raspberry_analyses:
+        analyses=raspberry_analyses
+    if page == 'Home' and analyses:
+        from ui.cloud_analyses import render as render_analyses
+        render_analyses(page,client,analyses,backend,token)
+        return
+    data['readings']=[row for row in data['readings'] if row.get('source')=='ia']
     st.caption(f"Fonte: {'Firebase' if client.endpoint.startswith('firebase://') else 'API'} · dispositivo {client.device} · registros identificados pela origem")
     if data.get("truncated"):
         st.warning("Exibindo até 10.000 registros recentes. A consulta e a exportação estão limitadas a esse conjunto.")

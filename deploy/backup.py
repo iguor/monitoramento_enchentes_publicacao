@@ -37,6 +37,10 @@ def create_backup(root, output):
             snapshot(runtime/'monitoramento.sqlite3', stage/'collector.sqlite3')
             snapshot(root/'backend/runtime/received.sqlite3', stage/'api.sqlite3')
             files = {'collector.sqlite3':stage/'collector.sqlite3', 'api.sqlite3':stage/'api.sqlite3', 'config.json':config_path}
+            analyses=root/'runtime/analyses.sqlite3'
+            if analyses.exists():
+                snapshot(analyses,stage/'analyses.sqlite3')
+                files['analyses.sqlite3']=stage/'analyses.sqlite3'
             db = sqlite3.connect(stage/'collector.sqlite3')
             try:
                 pending = db.execute("SELECT DISTINCT image_path FROM readings WHERE sync_status='pending'").fetchall()

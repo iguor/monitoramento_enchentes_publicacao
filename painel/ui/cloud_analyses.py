@@ -2,35 +2,71 @@
 import pandas as pd
 import streamlit as st
 from ui.components import table, csv_bytes
+from ui.components import timestamp
+from segmentation_media import layers
+
+
+def latest_image(client,latest):
+    st.subheader('Última imagem captada pela Raspberry' if latest.get('acquisition') == 'camera' else 'Última imagem analisada')
+    origin={'camera':'Câmera da Raspberry','images':'Imagem de teste reproduzida pela Raspberry','upload':'Imagem enviada pelo painel'}.get(latest.get('acquisition'),'Imagem de teste')
+    st.caption(f"{timestamp(latest['timestamp'])} · {origin} · {latest['source_name']}")
+    if latest.get('acquisition') != 'camera':
+        st.info('Ainda sem captura de câmera neste registro. As máscaras abaixo são resultados da IA sobre uma imagem de teste.')
+    image,mask,overlay=None,None,None
+    for kind in ('image_base64','mask_base64','overlay_base64'):
+        try:
+            content=client.analysis_image(latest['id'],kind)
+            if kind=='image_base64': image=content
+            elif kind=='mask_base64': mask=content
+            else: overlay=content
+        except OSError:
+            pass
+    for col,content,label in zip(st.columns(3),(image,mask,overlay),('Imagem captada / entrada','Todas as classes','Sobreposição da IA')):
+        with col:
+            if content:
+                st.image(content,caption=label,width='stretch')
+            else:
+                st.warning('Imagem indisponível.')
+    if mask:
+        st.subheader('Máscara de cada camada detectada')
+        try:
+            for col,(name,layer,percentage) in zip(st.columns(4),layers(mask)):
+                with col:
+                    st.image(layer,caption=name,width='stretch')
+                    st.metric(name,f'{percentage:.1f}%')
+        except (OSError,ValueError):
+            st.warning('Máscara inválida ou indisponível.')
+    st.caption('Classes no plano de análise de 256 × 256 pixels. Área segmentada não representa altura da água.')
 
 
 def render(page,client,records,backend,token):
-    st.subheader('Análises de segmentação no Firebase')
     frame=pd.DataFrame(records)
     frame['timestamp']=pd.to_datetime(frame.timestamp,utc=True)
+    frame=frame.sort_values('timestamp',ascending=False)
     frame['Água (%)']=frame.water_fraction*100
+    if page=='Home':
+        home(client,frame)
+        return
+    st.subheader('Análises de segmentação')
     a,b,c=st.columns(3)
     a.metric('Análises registradas',len(frame))
     b.metric('Inferência da última análise',f"{frame.iloc[0].inference_ms:.0f} ms")
     c.metric('Nível da água','Aguardando calibração')
-    st.caption('Horários de processamento das imagens de teste. A porcentagem de água é uma saída da segmentação, não uma altura em centímetros.')
+    st.caption('A porcentagem de água é uma saída da segmentação. Nível em centímetros e alertas exigem calibração física válida.')
     if page=='Home':
-        latest=frame.iloc[0]
-        st.caption('Última análise: '+latest.source_name)
-        for col,kind,label in zip(st.columns(3),['image_base64','mask_base64','overlay_base64'],['Imagem analisada','Segmentação do modelo','Sobreposição']):
-            with col:
-                try:
-                    st.image(client.analysis_image(latest.id,kind),caption=label,width='stretch')
-                except OSError:
-                    st.warning('Imagem não disponível neste servidor.')
+        latest=frame.iloc[0].to_dict()
+        latest_image(client,latest)
+        st.subheader('Imagens anteriores')
         for col,(_,row) in zip(st.columns(3),frame.iloc[1:4].iterrows()):
             with col:
                 try:
-                    st.image(client.analysis_image(row.id),caption=row.source_name,width='stretch')
+                    st.image(client.analysis_image(row.id),caption=timestamp(row.timestamp)+' · '+row.source_name,width='stretch')
                 except OSError:
                     st.caption(row.source_name+' · imagem local indisponível')
     elif page=='Dashboard':
-        st.bar_chart(frame.set_index('source_name')[['Água (%)']])
+        chart=frame[['timestamp','Água (%)']].copy()
+        chart.timestamp=chart.timestamp.dt.tz_convert('America/Sao_Paulo').dt.tz_localize(None)
+        st.line_chart(chart.set_index('timestamp'))
         display=frame[['timestamp','source_name','Água (%)','inference_ms','calibrated','model_sha256']]
         table(display)
         st.download_button('Exportar análises (CSV)',csv_bytes(display),'analises_ia.csv','text/csv')
@@ -42,3 +78,55 @@ def render(page,client,records,backend,token):
             table(backend.logs(token,'acessos'))
         with alerts:
             st.info('As análises sem calibração física não geram alertas de nível.')
+
+
+def home(client, frame):
+    """Galeria à esquerda e dois resumos à direita, como no wireframe."""
+    latest = frame.iloc[0]
+    try:
+        report = client.heartbeat()
+    except (ConnectionError, OSError, ValueError):
+        report = {}
+    beat = report.get('heartbeat') or {}
+    gallery, status = st.columns([3, 2], gap='large')
+    with gallery:
+        with st.container(border=True):
+            st.subheader('Última imagem')
+            source = 'Captura da câmera' if latest.get('acquisition') == 'camera' else 'Imagem de teste · análise da IA'
+            st.caption(timestamp(latest.timestamp)+' · '+source)
+            try:
+                st.image(client.analysis_image(latest.id, 'overlay_base64'),
+                         caption='Imagem com a segmentação da IA', width='stretch')
+            except OSError:
+                st.warning('Sobreposição indisponível.')
+            if len(frame) > 1:
+                st.caption('Imagens anteriores')
+                for col, (_, row) in zip(st.columns(3), frame.iloc[1:4].iterrows()):
+                    with col:
+                        try:
+                            st.image(client.analysis_image(row.id), width='stretch')
+                            st.caption(timestamp(row.timestamp))
+                        except OSError:
+                            st.caption('Imagem indisponível · '+timestamp(row.timestamp))
+        if st.toggle('Ver imagem original e máscaras por classe', key='home_layers'):
+            latest_image(client, latest.to_dict())
+    with status:
+        with st.container(border=True):
+            st.subheader('Processamento das imagens')
+            a, b = st.columns(2)
+            a.metric('Análises carregadas', len(frame))
+            b.metric('Última inferência', f'{latest.inference_ms / 1000:.2f} s')
+            pending = beat.get('analysis_pending')
+            st.metric('Pendentes de envio', 'Não informado' if pending is None else pending)
+            st.caption('Resumo do histórico consultado. Detalhes em Logs.')
+        with st.container(border=True):
+            st.subheader('Status do dispositivo')
+            if report.get('active'):
+                st.success('Coletor conectado')
+            else:
+                st.warning('Sem contato recente do coletor')
+            st.caption('Dados recebidos do Firebase' if client.endpoint.startswith('firebase://') else 'Dados recebidos da API local')
+            limit = beat.get('critical_level_cm')
+            st.metric('Limite de alerta configurado', 'Não informado' if limit is None else f'{limit:g} cm')
+            st.metric('Calibração', 'Configurada' if latest.get('calibrated') else 'Aguardando calibração')
+            st.caption('Hardware e armazenamento em Informações do Dispositivo.')
