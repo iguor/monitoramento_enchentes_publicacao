@@ -22,7 +22,7 @@ def render(page, client, backend, token):
         return
     if page == "Recursos":
         from ui.views import resources
-        st.caption("Contas locais do painel, válidas nesta sessão.")
+        st.caption("Contas Firebase." if getattr(backend, "remote_accounts", False) else "Contas locais do painel, válidas nesta sessão.")
         resources(backend, token)
         return
     live_data(page, client, backend, token)
@@ -91,7 +91,7 @@ def configuration_status(client):
 
 def device_status(client):
     report = client.heartbeat()
-    st.success("API acessível")
+    st.success("Firebase acessível" if client.endpoint.startswith("firebase://") else "API acessível")
     beat = report.get("heartbeat")
     if not beat:
         st.info("Nenhum sinal de atividade recebido. Atualize e inicie o coletor.")
@@ -111,7 +111,7 @@ def device_status(client):
         st.caption('Última coleta válida: ' + timestamp(pd.Timestamp(beat['last_success'])))
     if beat.get('last_error'):
         st.error('Falha na última coleta: ' + beat['last_error'])
-    st.metric("Temperatura do processador", "Indisponível" if beat["cpu_c"] is None else f"{beat['cpu_c']:.1f} °C")
+    st.metric("Temperatura do processador", "Indisponível" if beat.get("cpu_c") is None else f"{beat['cpu_c']:.1f} °C")
     free, total = beat.get("disk_free_bytes"), beat.get("disk_total_bytes")
     if isinstance(free, (int,float)) and isinstance(total, (int,float)) and total > 0 and 0 <= free <= total:
         st.metric("Espaço livre na Raspberry", f"{free / 1024**3:.2f} GiB")
@@ -132,6 +132,9 @@ def live_data(page, client, backend, token):
     except PermissionError:
         st.error("Sessão encerrada. Entre novamente no painel.")
     except (ConnectionError, TimeoutError, OSError):
+        if client.endpoint.startswith('firebase://'):
+            st.error('Firebase indisponível. Nova tentativa automática em 10 segundos.')
+            return
         st.error("API indisponível. Verifique se o serviço da API está iniciado na Raspberry e se o túnel SSH está aberto. Se você parou os serviços, este aviso é esperado. Nova tentativa automática em 10 segundos.")
 
 
@@ -144,11 +147,16 @@ def render_data(page, client, backend, token):
         st.caption("O estado da câmera refere-se à última tentativa. O sinal de atividade confirma comunicação, não sucesso na coleta.")
         return
     data = client.readings()
-    st.caption(f"Fonte: API · dispositivo {client.device} · registros recebidos e identificados pela origem")
+    analyses = client.analyses() if client.endpoint.startswith("firebase://") else []
+    st.caption(f"Fonte: {'Firebase' if client.endpoint.startswith('firebase://') else 'API'} · dispositivo {client.device} · registros identificados pela origem")
     if data.get("truncated"):
         st.warning("Exibindo até 10.000 registros recentes. A consulta e a exportação estão limitadas a esse conjunto.")
     if not data["readings"]:
-        st.info("Nenhuma medição recebida para este dispositivo.")
+        if analyses:
+            from ui.cloud_analyses import render as render_analyses
+            render_analyses(page,client,analyses,backend,token)
+        else:
+            st.info("Nenhuma medição recebida para este dispositivo.")
         return
     try:
         frame = pd.DataFrame(data["readings"])

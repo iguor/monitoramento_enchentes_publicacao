@@ -37,7 +37,7 @@ def render(client, backend, token):
             cached = st.session_state.get('ia_settings', {})
             if cached.get('endpoint') == client.endpoint and cached.get('device_id') == client.device:
                 settings = cached
-            st.warning('API indisponível. A análise local continua disponível; o envio poderá ser tentado depois.')
+            st.warning('Configuração do coletor indisponível. A segmentação continua disponível; o nível físico depende de calibração.')
     from services import test_results
     choices = ['Enviar nova imagem'] + [p.name for p in test_results.samples()]
     selected = st.selectbox('Imagem para processar', choices, index=1 if len(choices)>1 else 0)
@@ -64,6 +64,7 @@ def render(client, backend, token):
                 content = file.getvalue()
             with st.spinner('Executando o modelo IARAH…'):
                 st.session_state['ia_result'] = vision.analyze(content, calibration)
+                st.session_state['ia_result']['source_name'] = sample.name if sample else file.name
         except (ValueError, OSError, subprocess.TimeoutExpired) as exc:
             st.error(str(exc))
     result = st.session_state.get('ia_result')
@@ -91,7 +92,17 @@ def render(client, backend, token):
                     st.error(str(exc))
         else:
             st.warning(details['reason'])
-        st.download_button('Baixar relatório da análise', json.dumps(details, ensure_ascii=False, indent=2), 'analise_iarah.json', 'application/json')
+        if client and client.endpoint.startswith('firebase://') and st.button('Salvar análise de segmentação no Firebase'):
+            try:
+                backend._admin(token)
+                summary=client.submit_analysis(result,result.get('source_name','imagem enviada pelo painel'))
+                if summary['pendentes']:
+                    st.warning('Análise salva localmente; envio ao Firebase pendente.')
+                else:
+                    st.success('Análise registrada no Firebase. Consulte Home, Dashboard e Logs.')
+            except (OSError,ValueError,sqlite3.Error) as exc:
+                st.error(str(exc))
+        st.download_button('Baixar relatório da análise' , json.dumps(details, ensure_ascii=False, indent=2), 'analise_iarah.json', 'application/json')
         st.download_button('Baixar máscara', base64.b64decode(result['mask_base64']), 'mascara.png', 'image/png')
     if client and st.button('Enviar pendências da IA deste computador'):
         try:

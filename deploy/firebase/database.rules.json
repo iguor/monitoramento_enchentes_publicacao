@@ -1,0 +1,42 @@
+{
+  "rules": {
+    ".read": false,
+    ".write": false,
+    "medicoes": {
+      "$device": {
+        ".read": "auth != null",
+        ".indexOn": [
+          "timestamp_ms"
+        ]
+      }
+    },
+    "alertas": {
+      "$device": {
+        ".read": "auth != null"
+      }
+    },
+    "dispositivos": {
+      "$device": {
+        ".read": "auth != null"
+      }
+    },
+    "configuracoes": {
+      "$device": {
+        ".read": "auth != null"
+      }
+    },
+    "logs": {
+      "acessos": {
+        ".read": "auth != null"
+      }
+    },
+    "analises": {
+      "$device": {
+        ".read": "auth != null",
+        ".indexOn": [
+          "timestamp_ms"
+        ]
+      }
+    }
+  }
+}

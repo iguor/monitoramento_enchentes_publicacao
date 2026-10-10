@@ -11,3 +11,4 @@ jupyterlab==4.6.4
 # Painel local integrado
 streamlit==1.65.0
 ai-edge-litert==2.3.0
+firebase-admin==7.7.0

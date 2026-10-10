@@ -99,6 +99,9 @@ def create_server(database, port=8000, config_path=None):
         def do_GET(self):
             url = urlsplit(self.path)
             query = parse_qs(url.query)
+            if url.path == '/firebase-status':
+                from firebase_sync import status
+                return self.reply(200, status(database))
             if url.path == "/heartbeat":
                 with connection(database) as db:
                     row = db.execute("SELECT received_at,payload FROM heartbeats WHERE device_id=?", (query.get("device_id", [""])[0],)).fetchone()

@@ -1,0 +1,156 @@
+"""Segunda fila persistente: SQLite da API -> Firebase. Executável independente."""
+import argparse
+from contextlib import contextmanager
+import base64
+from datetime import datetime, timezone
+import json
+import logging
+from pathlib import Path
+import signal
+import sqlite3
+import sys
+import threading
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from firebase_support import Settings, app as firebase_app
+
+
+@contextmanager
+def connection(database):
+    db = sqlite3.connect(database, timeout=10)
+    try:
+        with db:
+            yield db
+    finally:
+        db.close()
+
+
+def prepare(database):
+    with connection(database) as db:
+        db.execute('''CREATE TABLE IF NOT EXISTS firebase_exports (
+            device_id TEXT, id TEXT, status TEXT NOT NULL, attempts INTEGER NOT NULL,
+            last_error TEXT, updated_at TEXT, PRIMARY KEY(device_id,id))''')
+        db.execute('CREATE TABLE IF NOT EXISTS firebase_controls (device_id TEXT PRIMARY KEY, revision TEXT)')
+
+
+def status(database):
+    prepare(database)
+    with connection(database) as db:
+        pending = db.execute("""SELECT COUNT(*) FROM received r LEFT JOIN firebase_exports f
+            ON r.device_id=f.device_id AND r.id=f.id WHERE json_extract(r.payload,'$.source')='ia'
+            AND COALESCE(f.status,'pending')!='sent'""").fetchone()[0]
+        sent = db.execute("SELECT COUNT(*) FROM firebase_exports WHERE status='sent'").fetchone()[0]
+        last = db.execute('SELECT status,updated_at,last_error FROM firebase_exports ORDER BY updated_at DESC LIMIT 1').fetchone()
+    return dict(pending=pending, sent=sent, last_status=last[0] if last else None,
+                last_update=last[1] if last else None, last_error=last[2] if last else None)
+
+
+class Publisher:
+    def __init__(self, settings=None):
+        from firebase_admin import db, storage
+        self.settings = settings or Settings.load()
+        self.app = firebase_app(self.settings)
+        self.db = db
+        self.bucket = storage.bucket(app=self.app) if self.settings.storage_bucket else None
+
+    def publish_analysis(self, metadata, result):
+        record=dict(metadata)
+        if self.bucket is not None:
+            prefix=f"analises/{metadata['device_id']}/{metadata['id']}"
+            for field,suffix in [('image_base64','.png'),('mask_base64','-mask.png'),('overlay_base64','-overlay.png')]:
+                self.bucket.blob(prefix+suffix).upload_from_string(base64.b64decode(result[field]),content_type='image/png',timeout=15,retry=None)
+            record['images_location']='firebase_storage'
+        self.db.reference(f"analises/{metadata['device_id']}/{metadata['id']}",app=self.app).set(record)
+
+    def publish(self, metadata, image):
+        device, identifier = metadata['device_id'], metadata['id']
+        record = {k:v for k,v in metadata.items() if k not in ('mask_base64','image_base64','overlay_base64')}
+        record.update(timestamp_ms=int(datetime.fromisoformat(metadata['timestamp']).timestamp()*1000),
+                      nivel_m=metadata['nivel_cm']/100, limite_ultrapassado=metadata['nivel_cm'] >= metadata['critical_level_cm'],
+                      images_location='local_api')
+        if self.bucket is not None:
+            prefix = f'imagens/{device}/{identifier}'
+            self.bucket.blob(prefix+'.png').upload_from_string(image, content_type='image/png', timeout=15, retry=None)
+            self.bucket.blob(prefix+'-mask.png').upload_from_string(base64.b64decode(metadata['mask_base64']), content_type='image/png', timeout=15, retry=None)
+            record.update(image_path=prefix+'.png', mask_path=prefix+'-mask.png', images_location='firebase_storage')
+        updates = {f'medicoes/{device}/{identifier}': record}
+        if metadata['alert_triggered']:
+            updates[f'alertas/{device}/{identifier}'] = dict(id_medicao=identifier, nivel_cm=metadata['nivel_cm'],
+                timestamp=metadata['timestamp'], mensagem='Nível crítico atingido', notificacao_status='nao_configurada')
+        # Chave estável: uma repetição da fila não cria uma segunda medição/alerta.
+        self.db.reference('/', app=self.app).update(updates)
+
+    def controls(self, database, config_path):
+        from config_store import ConfigStore
+        store = ConfigStore(config_path, Path(database).parent/'control-token.txt')
+        local = store.public()
+        reference = self.db.reference('configuracoes/'+local['device_id'], app=self.app)
+        desired = reference.transaction(lambda current: current or local)
+        with connection(database) as db:
+            row = db.execute('SELECT revision FROM firebase_controls WHERE device_id=?', (local['device_id'],)).fetchone()
+        if not row or row[0] != desired['revision']:
+            change = {k:desired[k] for k in ('device_id', 'interval_seconds', 'critical_level_cm')}
+            change.update(revision=local['revision'], calibration=desired['calibration'])
+            store.update(change)
+            with connection(database) as db:
+                db.execute('INSERT INTO firebase_controls VALUES (?,?) ON CONFLICT(device_id) DO UPDATE SET revision=excluded.revision', (local['device_id'], desired['revision']))
+        with connection(database) as db:
+            beat = db.execute('SELECT received_at,payload FROM heartbeats WHERE device_id=?', (local['device_id'],)).fetchone()
+        if beat:
+            self.db.reference('dispositivos/'+local['device_id'], app=self.app).set(dict(json.loads(beat[1]), received_at=beat[0]))
+
+
+def synchronize(database, publisher, limit=10):
+    prepare(database)
+    with connection(database) as db:
+        rows = db.execute("""SELECT r.device_id,r.id,r.payload,r.image FROM received r LEFT JOIN firebase_exports f
+            ON r.device_id=f.device_id AND r.id=f.id WHERE json_extract(r.payload,'$.source')='ia'
+            AND COALESCE(f.status,'pending')!='sent' ORDER BY r.rowid LIMIT ?""", (limit,)).fetchall()
+    count = 0
+    for device, identifier, payload, image in rows:
+        state, error = 'sent', None
+        try:
+            publisher.publish(json.loads(payload), image)
+        except Exception as exc:
+            state, error = 'pending', type(exc).__name__
+            logging.warning('Firebase não confirmou o registro %s; fila preservada (%s)', identifier, error)
+        with connection(database) as db:
+            db.execute('''INSERT INTO firebase_exports VALUES (?,?,?,1,?,?)
+                ON CONFLICT(device_id,id) DO UPDATE SET status=excluded.status,
+                attempts=attempts+1,last_error=excluded.last_error,updated_at=excluded.updated_at''',
+                (device, identifier, state, error, datetime.now(timezone.utc).isoformat()))
+        if state != 'sent':
+            break
+        count += 1
+    return count
+
+
+if __name__ == '__main__':
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--database', type=Path, default=Path(__file__).parent/'runtime/received.sqlite3')
+    parser.add_argument('--config', type=Path, default=Path(__file__).resolve().parents[1]/'raspberry/config.json')
+    parser.add_argument('--once', action='store_true')
+    parser.add_argument('--status', action='store_true')
+    args = parser.parse_args()
+    if not args.database.exists():
+        parser.exit(1, 'Inicie a API local primeiro.\n')
+    logging.basicConfig(level=logging.INFO, format='%(asctime)s %(levelname)s %(message)s')
+    prepare(args.database)
+    if args.status:
+        print(json.dumps(status(args.database), indent=2))
+        raise SystemExit(0)
+    publisher = Publisher()
+    stop = threading.Event()
+    for sig in (signal.SIGINT, signal.SIGTERM):
+        signal.signal(sig, lambda *_: stop.set())
+    while not stop.is_set():
+        try:
+            publisher.controls(args.database, args.config)
+            print(json.dumps(dict(enviados=synchronize(args.database, publisher), **status(args.database))), flush=True)
+        except Exception as exc:
+            logging.error('Sincronização Firebase indisponível; nova tentativa em 15 segundos (%s)', type(exc).__name__)
+            if args.once:
+                raise SystemExit(1)
+        if args.once:
+            break
+        stop.wait(15)

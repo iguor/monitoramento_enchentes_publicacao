@@ -81,7 +81,26 @@ def flush(client):
         if destination.exists() and json.loads(destination.read_text()) != expected and store.summary()['envios_pendentes']:
             raise ValueError('Há pendências para outra API. Restaure o endereço anterior antes de enviar.')
         destination.write_text(json.dumps(expected), encoding='utf-8')
-        sent = synchronize(dict(runtime_dir=runtime, api_url=client.endpoint, token_path=Path(os.environ.get('MONITORAMENTO_API_TOKEN_FILE', str(ROOT/'runtime/api-token.txt')))), store, budget_seconds=10)
+        if hasattr(client, 'submit'):
+            sent = 0
+            for reading in store.pending():
+                payload = dict(reading)
+                path = (runtime/payload.pop('image_path')).resolve()
+                if path.parent != (runtime/'images').resolve():
+                    raise ValueError('Imagem fora da fila local')
+                payload['image_base64'] = base64.b64encode(path.read_bytes()).decode()
+                try:
+                    ack = client.submit(payload)
+                except PermissionError:
+                    raise
+                except Exception:
+                    break
+                if ack.get('accepted') is not True or ack.get('id') != payload['id'] or ack.get('device_id') != payload['device_id']:
+                    break
+                store.mark_sent(payload['id'])
+                sent += 1
+        else:
+            sent = synchronize(dict(runtime_dir=runtime, api_url=client.endpoint, token_path=Path(os.environ.get('MONITORAMENTO_API_TOKEN_FILE', str(ROOT/'runtime/api-token.txt')))), store, budget_seconds=10)
         return dict(enviados=sent, **store.summary())
     finally:
         store.close()

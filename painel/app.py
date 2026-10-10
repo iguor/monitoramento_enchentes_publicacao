@@ -14,15 +14,27 @@ def initialize():
     if st.session_state.get("app_version") != VERSION:
         st.session_state.clear()
         st.session_state.app_version = VERSION
+    mode = os.environ.get('MONITORAMENTO_AUTH', 'local').lower()
+    if mode not in ('local', 'firebase'):
+        raise ValueError('MONITORAMENTO_AUTH deve ser local ou firebase')
+    if st.session_state.get('auth_mode') != mode:
+        for field in ('backend', 'token', 'user', 'role'):
+            st.session_state.pop(field, None)
+        st.session_state.authenticated = False
+        st.session_state.auth_mode = mode
     if "backend" not in st.session_state:
-        st.session_state.backend = MockBackend(generate_data=False)
+        if mode == 'firebase':
+            from services.firebase_backend import FirebaseBackend
+            st.session_state.backend = FirebaseBackend()
+        else:
+            st.session_state.backend = MockBackend(generate_data=False)
     for key,value in dict(authenticated=False,user=None,role=None,token=None).items():
         st.session_state.setdefault(key,value)
 
 
 def clear_session():
     for key in list(st.session_state):
-        if key not in ("backend","app_version"):
+        if key not in ("backend","app_version","auth_mode"):
             del st.session_state[key]
     initialize()
 
@@ -36,7 +48,11 @@ def login():
             password=st.text_input("Senha",type="password")
             submit=st.form_submit_button("Login",type="primary")
         if submit:
-            result=st.session_state.backend.authenticate(email,password)
+            try:
+                result=st.session_state.backend.authenticate(email,password)
+            except ConnectionError:
+                st.error('Não foi possível conectar ao Firebase. Verifique a conexão e tente novamente.')
+                return
             if result is None:
                 st.error("Acesso não permitido")
             else:
@@ -45,7 +61,11 @@ def login():
 
 
 def main():
-    initialize()
+    try:
+        initialize()
+    except (ImportError, ValueError, OSError):
+        st.error('Configuração Firebase incompleta. Execute deploy/firebase_setup.py --configure e confira as dependências.')
+        return
     style()
     if not st.session_state.authenticated:
         login()
@@ -53,6 +73,9 @@ def main():
     backend,token=st.session_state.backend,st.session_state.token
     try:
         user=backend.current_user(token)
+    except ConnectionError:
+        st.error("Não foi possível verificar a sessão Firebase. Tente novamente quando a conexão voltar.")
+        return
     except PermissionError:
         clear_session()
         st.rerun()
@@ -64,9 +87,14 @@ def main():
         st.title("🌊 Enchentes")
         st.caption("Barra de mais opções")
         page=st.radio("Navegação",allowed,key="navigation",label_visibility="collapsed")
-        source = st.selectbox('Dados exibidos', ['Testes IA recebidos', 'API do coletor'],
-                              index=1 if os.environ.get('MONITORAMENTO_FONTE') == 'api' else 0,
-                              key='data_source')
+        choices = ['Testes IA recebidos', 'API do coletor']
+        if st.session_state.auth_mode == 'firebase':
+            choices.append('Firebase')
+        if st.session_state.get('data_source') not in choices:
+            st.session_state.pop('data_source', None)
+        requested = {'api':'API do coletor', 'firebase':'Firebase'}.get(os.environ.get('MONITORAMENTO_FONTE'))
+        source = st.selectbox('Dados exibidos', choices, index=choices.index(requested) if requested in choices else 0, key='data_source')
+        st.caption('Login: ' + st.session_state.auth_mode)
         st.caption('Versão: '+VERSION)
         st.divider()
         st.text(user["email"])
@@ -87,6 +115,16 @@ def main():
             else:
                 from ui.test_results import render as render_tests
                 render_tests(page, backend, token)
+            return
+        if source == 'Firebase':
+            from services.firebase_client import FirebaseClient
+            from ui.connected import render
+            client = FirebaseClient(backend, token, os.environ.get('MONITORAMENTO_DEVICE_ID', 'pi-001'))
+            if page == 'Análise IA':
+                from ui.vision import render as render_ia
+                render_ia(client, backend, token)
+            else:
+                render(page, client, backend, token)
             return
         if endpoint:
             from services.api_client import ApiClient
