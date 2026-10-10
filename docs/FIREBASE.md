@@ -96,7 +96,9 @@ defina MONITORAMENTO_DEVICE_ID=laboratorio-ia antes de iniciar. A Raspberry usa 
 - `logs/acessos`: registros de acesso autenticado.
 
 Os arquivos `deploy/firebase/database.rules.json` e `storage.rules` fornecem
-regras sem escrita pública. O Admin SDK não depende dessas regras para autorização,
+regras fechadas: o banco não aceita leitura nem escrita diretas de clientes; só o
+servidor (Admin SDK, no painel e na Raspberry) acessa os dados. O arquivo mantém
+apenas os índices `timestamp_ms` exigidos pelas consultas. O Admin SDK não depende dessas regras para autorização,
 portanto os checks de usuário/perfil no servidor continuam obrigatórios.
 
 A consulta do histórico possui limite de 10.000 registros e índice timestamp_ms.
