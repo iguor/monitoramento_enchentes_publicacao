@@ -14,7 +14,7 @@ import secrets
 from config_store import ConfigStore, ConflictError
 from urllib.parse import urlsplit, parse_qs
 
-MAX_BODY = 2_000_000
+MAX_BODY = 3_000_000
 
 
 @contextmanager
@@ -41,19 +41,43 @@ def validate(data):
         value = data[key]
         if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value) or value < 0:
             raise ValueError(f"{key} inválido")
-    if data["source"] != "synthetic" or data["scenario"] not in ("normal", "subida", "transbordamento"):
+    if not ((data["source"] == "synthetic" and data["scenario"] in ("normal", "subida", "transbordamento")) or (data["source"] == "ia" and data["scenario"] in ("images", "camera", "upload"))):
         raise ValueError("Origem ou cenário inválido")
     if not isinstance(data["alert_triggered"], bool):
         raise ValueError("Alerta inválido")
     image = base64.b64decode(data["image_base64"], validate=True)
     if not image.startswith(b"\x89PNG\r\n\x1a\n") or len(image) > 1_000_000:
         raise ValueError("Imagem PNG inválida ou muito grande")
+    if data['source'] == 'ia':
+        details = data.get('analysis')
+        if not isinstance(details, dict) or details.get('valid') is not True:
+            raise ValueError('Análise inválida')
+        from ia.calibration import validate as validate_calibration
+        calibration = validate_calibration(details['calibration'])
+        if not calibration['enabled'] or details['nivel_cm'] != data['nivel_cm']:
+            raise ValueError('Calibração ou nível incompatível')
+        for key in ('inference_ms', 'waterline_px', 'water_fraction', 'surface_coverage'):
+            value = details[key]
+            if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value) or value < 0:
+                raise ValueError('Metadado inválido')
+        if not 0 <= details['waterline_px'] <= 255 or not 0 <= details['water_fraction'] <= 1 or not .6 <= details['surface_coverage'] <= 1:
+            raise ValueError('Superfície inválida')
+        expected = calibration['reference_level_cm'] + (calibration['reference_y']-details['waterline_px'])/calibration['pixels_per_cm']
+        if abs(expected - data['nivel_cm']) > .002:
+            raise ValueError('Nível diverge da calibração')
+        if not re.fullmatch(r'[a-f0-9]{64}', details.get('model_sha256', '')):
+            raise ValueError('Versão do modelo inválida')
+        mask = base64.b64decode(data['mask_base64'], validate=True)
+        if not mask.startswith(b'\x89PNG\r\n\x1a\n') or len(mask) > 200_000:
+            raise ValueError('Máscara inválida')
     return image
 
 
-def create_server(database, port=8000, config_path=None):
+def create_server(database, port=8000, config_path=None, analysis_database=None, project='iarah-c569a'):
     database = Path(database)
     database.parent.mkdir(parents=True, exist_ok=True)
+    import analysis_store
+    analysis_database = Path(analysis_database) if analysis_database else database.parent/'analyses.sqlite3'
     config_store = ConfigStore(config_path, database.parent / "control-token.txt") if config_path is not None else None
     with connection(database) as db:
         db.execute("CREATE TABLE IF NOT EXISTS heartbeats (device_id TEXT PRIMARY KEY, received_at TEXT NOT NULL, payload TEXT NOT NULL)")
@@ -77,6 +101,27 @@ def create_server(database, port=8000, config_path=None):
         def do_GET(self):
             url = urlsplit(self.path)
             query = parse_qs(url.query)
+            if url.path in ('/analyses', '/analysis-image'):
+                device = query.get('device_id',['pi-001'])[0]
+                try:
+                    if url.path == '/analyses':
+                        return self.reply(200, {'analyses':analysis_store.records(project,device,analysis_database)})
+                    kind=query.get('kind',['image_base64'])[0]
+                    if kind not in ('image_base64','mask_base64','overlay_base64'):
+                        raise ValueError('Imagem inválida')
+                    result=analysis_store.result(project,device,query.get('id',[''])[0],analysis_database)
+                    content=base64.b64decode(result[kind])
+                    self.send_response(200)
+                    self.send_header('Content-Type','image/png')
+                    self.send_header('Content-Length',str(len(content)))
+                    self.end_headers()
+                    self.wfile.write(content)
+                    return
+                except (OSError,ValueError,KeyError):
+                    return self.reply(404,{'error':'Análise ou imagem indisponível'})
+            if url.path == '/firebase-status':
+                from firebase_sync import status
+                return self.reply(200, status(database))
             if url.path == "/heartbeat":
                 with connection(database) as db:
                     row = db.execute("SELECT received_at,payload FROM heartbeats WHERE device_id=?", (query.get("device_id", [""])[0],)).fetchone()
@@ -98,7 +143,20 @@ def create_server(database, port=8000, config_path=None):
                 device = query.get("device_id", ["pi-001"])[0]
                 with connection(database) as db:
                     rows = db.execute("SELECT payload FROM received WHERE device_id=? ORDER BY julianday(json_extract(payload,'$.timestamp')) DESC, id DESC LIMIT 10001", (device,)).fetchall()
-                return self.reply(200, {"readings": [json.loads(row[0]) for row in rows[:10000]], "truncated": len(rows) > 10000})
+                return self.reply(200, {"readings": [{k:v for k,v in json.loads(row[0]).items() if k != "mask_base64"} for row in rows[:10000]], "truncated": len(rows) > 10000})
+            if url.path == '/mask':
+                with connection(database) as db:
+                    row = db.execute('SELECT payload FROM received WHERE device_id=? AND id=?', (query.get('device_id', [''])[0], query.get('id', [''])[0])).fetchone()
+                encoded = json.loads(row[0]).get('mask_base64') if row else None
+                if not encoded:
+                    return self.reply(404, {'error': 'Máscara inexistente'})
+                content = base64.b64decode(encoded)
+                self.send_response(200)
+                self.send_header('Content-Type', 'image/png')
+                self.send_header('Content-Length', str(len(content)))
+                self.end_headers()
+                self.wfile.write(content)
+                return
             if url.path == "/image":
                 with connection(database) as db:
                     row = db.execute("SELECT image FROM received WHERE device_id=? AND id=?", (query.get("device_id", [""])[0], query.get("id", [""])[0])).fetchone()
@@ -174,7 +232,12 @@ def create_server(database, port=8000, config_path=None):
                     return self.reply(413, {"error": "Tamanho inválido"})
                 data = json.loads(self.rfile.read(size))
                 image = validate(data)
+                if data['source'] == 'ia' and config_store is not None:
+                    if not secrets.compare_digest(self.headers.get('Authorization', ''), 'Bearer ' + config_store.token):
+                        return self.reply(403, {'error': 'Envio de IA exige chave de controle'})
                 metadata = {key: data[key] for key in ("id", "device_id", "timestamp", "nivel_cm", "critical_level_cm", "source", "scenario", "alert_triggered")}
+                if data['source'] == 'ia':
+                    metadata.update(analysis=data['analysis'], mask_base64=data['mask_base64'])
                 payload = json.dumps(metadata, sort_keys=True, allow_nan=False)
                 digest = hashlib.sha256(payload.encode() + image).hexdigest()
                 with connection(database) as db:
@@ -196,8 +259,10 @@ if __name__ == "__main__":
     parser.add_argument("--port", type=int, default=8000)
     parser.add_argument("--database", type=Path, default=Path(__file__).parent / "runtime/received.sqlite3")
     parser.add_argument("--config", type=Path, default=Path(__file__).resolve().parents[1] / "raspberry/config.json")
+    parser.add_argument('--analysis-database',type=Path,default=Path(__file__).resolve().parents[1]/'runtime/analyses.sqlite3')
+    parser.add_argument('--project',default='iarah-c569a')
     args = parser.parse_args()
-    server = create_server(args.database, args.port, args.config)
+    server = create_server(args.database, args.port, args.config,args.analysis_database,args.project)
     print(f"API local: http://127.0.0.1:{server.server_port}", flush=True)
     try:
         server.serve_forever()

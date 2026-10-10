@@ -10,6 +10,11 @@ LOCAL_TZ = ZoneInfo("America/Sao_Paulo")
 
 
 def timestamp(value):
+    # O Firebase guarda horários de log como texto ISO; ausência vira texto vazio.
+    if value is None or (not isinstance(value, str) and pd.isna(value)):
+        return ""
+    if isinstance(value, str):
+        value = pd.to_datetime(value, utc=True)
     if value.tzinfo is None:
         value = value.replace(tzinfo=timezone.utc)
     return value.astimezone(LOCAL_TZ).strftime("%d/%m/%Y %H:%M:%S")

@@ -1,0 +1,19 @@
+[Unit]
+Description=Monitoramento de enchentes - sincronizacao Firebase
+After=network-online.target enchentes-api.service
+Wants=network-online.target enchentes-api.service
+StartLimitIntervalSec=0
+
+[Service]
+Type=simple
+User=igornathan
+WorkingDirectory=/home/igornathan/monitoramento_enchentes
+ExecStart=/home/igornathan/monitoramento_enchentes/.venv/bin/python -u backend/firebase_sync.py
+Restart=on-failure
+RestartSec=15
+TimeoutStopSec=30
+UMask=0077
+NoNewPrivileges=true
+
+[Install]
+WantedBy=multi-user.target

@@ -151,7 +151,7 @@ def resources(backend, token):
             except ValueError as exc:
                 st.error(str(exc))
             else:
-                st.session_state.user_feedback = "Usuário cadastrado nesta sessão."
+                st.session_state.user_feedback = "Usuário cadastrado no Firebase." if getattr(backend, "remote_accounts", False) else "Usuário cadastrado nesta sessão."
                 st.rerun()
     with remove:
         targets = {u["uid"]: u for u in users if u["role"] == "Visitante"}

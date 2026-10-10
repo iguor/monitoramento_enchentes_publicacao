@@ -1,7 +1,38 @@
 """Menu local da Raspberry para serviços já instalados."""
 import subprocess
+import sys
+from pathlib import Path
 
 SERVICES = ["enchentes-api.service", "enchentes-coletor.service"]
+ROOT = Path(__file__).resolve().parents[1]
+
+
+def backup_action(verify=False):
+    script = ROOT / "deploy/backup.py"
+    if not script.is_file():
+        print("Envie deploy/backup.py para a Raspberry antes de usar esta opção.")
+        return
+    if verify:
+        folder = ROOT / "runtime/backups"
+        try:
+            files = sorted(folder.glob("enchentes-*.zip"), key=lambda p:p.stat().st_mtime, reverse=True)
+            if not files:
+                print("Nenhum backup encontrado em", folder)
+                return
+            print("Verificando:", files[0])
+            execute([sys.executable, str(script), "--verify", str(files[0])])
+        except OSError as exc:
+            print("Não foi possível consultar os backups:", exc)
+        return
+    states = show_status()
+    if not all(states.get(service) == "inactive" for service in SERVICES):
+        print("Backup não iniciado. Use a opção 3 e confirme que ambos os serviços estão parados.")
+        return
+    print("Não inicie serviços ou processos manuais durante o backup.")
+    result = execute([sys.executable, str(script), "--root", str(ROOT)])
+    if result == 0:
+        print("Copie o ZIP para o Windows; uma cópia no mesmo cartão não protege contra falha do cartão.")
+    print("Use a opção 2 para retomar API e coletor, mesmo se o backup falhou.")
 
 
 def execute(arguments):
@@ -63,20 +94,31 @@ def action(choice):
         if execute(["sudo", "systemctl", "enable" if choice == "6" else "disable", *SERVICES]) == 0:
             print("Esta opção altera somente o próximo boot; use Iniciar/Parar para agir agora.")
         show_status()
+    elif choice == "8":
+        backup_action()
+    elif choice == "9":
+        backup_action(verify=True)
     else:
         print("Opção inválida.")
 
 
 def main():
+    global SERVICES
+    if (ROOT/'runtime/raspberry.env').exists():
+        for service in ('enchentes-painel.service','enchentes-firebase.service'):
+            if Path('/etc/systemd/system',service).exists():
+                SERVICES.append(service)
     while True:
         print("""\nMONITORAMENTO DE ENCHENTES
 1. Ver estado dos serviços e início automático
-2. Iniciar API e coletor
-3. Parar API e coletor
-4. Reiniciar API e coletor
+2. Iniciar serviços do sistema
+3. Parar serviços do sistema
+4. Reiniciar serviços do sistema
 5. Acompanhar logs (Ctrl+C retorna)
 6. Ativar início automático
 7. Desativar início automático
+8. Criar backup (serviços devem estar parados)
+9. Verificar backup mais recente
 0. Sair sem parar serviços""")
         try:
             choice = input("Opção: ").strip()

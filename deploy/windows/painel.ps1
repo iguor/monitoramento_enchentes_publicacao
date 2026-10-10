@@ -31,7 +31,8 @@ try {
         if (-not [int]::TryParse([string]$settings.$field, [ref]$value) -or $value -lt 1024 -or $value -gt 65535) { throw "Porta inválida: $field" }
     }
     if ($settings.local_api_port -eq $settings.panel_port) { throw 'As portas locais precisam ser diferentes.' }
-    $python = Join-Path $projectRoot '.venv/Scripts/python.exe'
+    $python = Join-Path $projectRoot 'ia/.venv/Scripts/python.exe'
+    if (-not (Test-Path -LiteralPath $python)) { $python = Join-Path $projectRoot '.venv/Scripts/python.exe' }
     if (-not (Test-Path -LiteralPath $python)) { throw 'Ambiente .venv não encontrado. Siga a instalação no README.' }
     $ssh = (Get-Command ssh.exe -ErrorAction Stop).Source
     foreach ($port in @($settings.local_api_port, $settings.panel_port)) {

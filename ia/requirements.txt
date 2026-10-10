@@ -1,0 +1,14 @@
+# Ambiente de estudo/inferencia local: Windows x64, Python 3.12.
+# Instalacao na Raspberry sera validada separadamente.
+tensorflow==2.20.0
+numpy==2.2.6
+matplotlib==3.11.2
+scikit-learn==1.9.1
+pandas==2.3.3
+Pillow==12.3.0
+jupyterlab==4.6.4
+
+# Painel local integrado
+streamlit==1.65.0
+ai-edge-litert==2.3.0
+firebase-admin==7.7.0

@@ -22,7 +22,7 @@ def render(page, client, backend, token):
         return
     if page == "Recursos":
         from ui.views import resources
-        st.caption("Contas locais do painel, válidas nesta sessão.")
+        st.caption("Contas Firebase." if getattr(backend, "remote_accounts", False) else "Contas locais do painel, válidas nesta sessão.")
         resources(backend, token)
         return
     live_data(page, client, backend, token)
@@ -55,6 +55,18 @@ def remote_configuration(client, backend, token):
             saved = client.save_configuration(settings["revision"], interval, limit)
             st.session_state[key] = saved
             st.success("Configuração salva na Raspberry. O coletor ativo a utiliza nas próximas medições; salvar não inicia um coletor parado.")
+        from ui.vision import calibration_inputs
+        with st.expander('Calibração da visão computacional'):
+            st.write('A escala deve ser obtida de uma referência física no plano de análise. Alterar a posição da câmera exige recalibrar.')
+            with st.form('remote_calibration'):
+                calibration = calibration_inputs(st.session_state[key], key+'cal_')
+                save_calibration = st.form_submit_button('Salvar calibração no coletor')
+            if save_calibration:
+                backend._admin(token)
+                current = st.session_state[key]
+                saved = client.save_configuration(current['revision'], current['interval_seconds'], current['critical_level_cm'], calibration)
+                st.session_state[key] = saved
+                st.success('Calibração salva para as próximas análises do coletor.')
         configuration_status(client)
     except ValueError as exc:
         st.error(str(exc))
@@ -68,7 +80,7 @@ def configuration_status(client):
         applied = report.get("heartbeat")
         if not applied or not report["active"]:
             st.warning("Sem confirmação recente do coletor. Configuração salva não significa configuração aplicada.")
-        elif all(applied[k] == desired[k] for k in ("interval_seconds", "critical_level_cm", "hysteresis_cm")):
+        elif all(applied[k] == desired[k] for k in ("interval_seconds", "critical_level_cm", "hysteresis_cm")) and applied.get("calibration") == desired.get("calibration"):
             st.success("O coletor informou que carregou os valores salvos.")
             st.caption("Confirmação de parâmetros em uso, não de uma nova medição. Último contato: " + timestamp(pd.Timestamp(report["received_at"])))
         else:
@@ -79,7 +91,7 @@ def configuration_status(client):
 
 def device_status(client):
     report = client.heartbeat()
-    st.success("API acessível")
+    st.success("Firebase acessível" if client.endpoint.startswith("firebase://") else "API acessível")
     beat = report.get("heartbeat")
     if not beat:
         st.info("Nenhum sinal de atividade recebido. Atualize e inicie o coletor.")
@@ -88,12 +100,29 @@ def device_status(client):
         st.success("Coletor com comunicação recente")
     else:
         st.warning("Coletor sem comunicação recente (mais de 35 segundos). Os valores abaixo são do último contato.")
-    st.caption("Último contato com a API: " + timestamp(pd.Timestamp(report["received_at"])))
+    st.caption("Último contato da Raspberry: " + timestamp(pd.Timestamp(report["received_at"])))
     a,b,c = st.columns(3)
     a.metric("Intervalo informado", f"{beat['interval_seconds']:g} s")
     b.metric("Limite informado", f"{beat['critical_level_cm']:g} cm")
     c.metric("Registros pendentes", beat["pending"])
-    st.metric("Temperatura do processador", "Indisponível" if beat["cpu_c"] is None else f"{beat['cpu_c']:.1f} °C")
+    st.metric('Análises aguardando envio ao Firebase',beat.get('analysis_pending',0))
+    st.caption('Fonte do coletor: ' + beat.get('source_mode', 'não informada'))
+    st.caption('Câmera: ' + beat.get('camera_status', 'não informada'))
+    if beat.get('last_success'):
+        st.caption('Última coleta válida: ' + timestamp(pd.Timestamp(beat['last_success'])))
+    if beat.get('last_analysis'):
+        st.caption('Última segmentação: '+timestamp(pd.Timestamp(beat['last_analysis'])))
+    if beat.get('last_error'):
+        st.error('Falha na última coleta: ' + beat['last_error'])
+    st.metric("Temperatura do processador", "Indisponível" if beat.get("cpu_c") is None else f"{beat['cpu_c']:.1f} °C")
+    free, total = beat.get("disk_free_bytes"), beat.get("disk_total_bytes")
+    if isinstance(free, (int,float)) and isinstance(total, (int,float)) and total > 0 and 0 <= free <= total:
+        st.metric("Espaço livre na Raspberry", f"{free / 1024**3:.2f} GiB")
+        st.caption(f"Volume de armazenamento: {total / 1024**3:.2f} GiB no total.")
+        if free / total < 0.1:
+            st.warning("Menos de 10% de espaço livre. Copie os backups para outro dispositivo e revise o armazenamento.")
+    else:
+        st.caption("Espaço em disco não informado pelo coletor.")
     st.caption("Fila e parâmetros observados em " + timestamp(pd.Timestamp(beat["sampled_at"])) + ". Durante um envio longo, esses valores podem ainda refletir o início do ciclo.")
 
 
@@ -106,23 +135,39 @@ def live_data(page, client, backend, token):
     except PermissionError:
         st.error("Sessão encerrada. Entre novamente no painel.")
     except (ConnectionError, TimeoutError, OSError):
+        if client.endpoint.startswith('firebase://'):
+            st.error('Firebase indisponível. Nova tentativa automática em 10 segundos.')
+            return
         st.error("API indisponível. Verifique se o serviço da API está iniciado na Raspberry e se o túnel SSH está aberto. Se você parou os serviços, este aviso é esperado. Nova tentativa automática em 10 segundos.")
 
 
 def render_data(page, client, backend, token):
     st.caption("Atualização automática a cada 10 segundos enquanto esta página estiver aberta.")
     st.button("Atualizar dados")
-    if page in ("Home", "Informações do Dispositivo"):
+    if page == "Informações do Dispositivo":
         device_status(client)
     if page == "Informações do Dispositivo":
-        st.caption("Câmera e tempo de resposta do hardware ainda não são medidos. O sinal de atividade confirma comunicação, não sucesso na coleta.")
+        st.caption("O estado da câmera refere-se à última tentativa. O sinal de atividade confirma comunicação, não sucesso na coleta.")
         return
     data = client.readings()
-    st.caption(f"Fonte: API · dispositivo {client.device} · leituras de teste enviadas pelo coletor")
+    analyses = client.analyses()
+    raspberry_analyses=[row for row in analyses if row.get('processing_site') == 'raspberry']
+    if raspberry_analyses:
+        analyses=raspberry_analyses
+    if page == 'Home' and analyses:
+        from ui.cloud_analyses import render as render_analyses
+        render_analyses(page,client,analyses,backend,token)
+        return
+    data['readings']=[row for row in data['readings'] if row.get('source')=='ia']
+    st.caption(f"Fonte: {'Firebase' if client.endpoint.startswith('firebase://') else 'API'} · dispositivo {client.device} · registros identificados pela origem")
     if data.get("truncated"):
         st.warning("Exibindo até 10.000 registros recentes. A consulta e a exportação estão limitadas a esse conjunto.")
     if not data["readings"]:
-        st.info("Nenhuma medição recebida para este dispositivo.")
+        if analyses:
+            from ui.cloud_analyses import render as render_analyses
+            render_analyses(page,client,analyses,backend,token)
+        else:
+            st.info("Nenhuma medição recebida para este dispositivo.")
         return
     try:
         frame = pd.DataFrame(data["readings"])
@@ -131,6 +176,20 @@ def render_data(page, client, backend, token):
         last = frame.iloc[-1]
     except (ValueError, AttributeError, KeyError) as exc:
         raise ConnectionError("Formato de dados inválido") from exc
+    sources = {'IA — todas': None, 'IA — imagens locais': 'images', 'IA — câmera': 'camera', 'IA — envio pelo painel': 'upload'}
+    selected_source = st.selectbox('Origem dos registros', list(sources), key='source_'+page)
+    criterion = sources[selected_source]
+    frame = frame[frame.source == 'ia']
+    if criterion == 'synthetic':
+        frame = frame[frame.source == 'synthetic']
+    elif criterion:
+        frame = frame[(frame.source == 'ia') & (frame.scenario == criterion)]
+    if frame.empty:
+        st.info('Nenhuma medição para esta origem.')
+        return
+    last = frame.iloc[-1]
+    if frame.source.nunique() > 1:
+        st.warning('Este histórico reúne IA e dados sintéticos. Selecione a origem para avaliar os resultados separadamente.')
     if page == "Home":
         st.subheader("Última imagem recebida")
         show_image(client, last)
@@ -141,7 +200,14 @@ def render_data(page, client, backend, token):
         a.metric("Medições carregadas", len(frame))
         b.metric("Limite da última medição", f"{last.critical_level_cm:.1f} cm")
         st.success("Conexão com a API disponível")
-        st.caption("Tempo de processamento, erros e armazenamento local não são enviados pelo coletor.")
+        if isinstance(last.get('analysis'), dict):
+            st.metric('Tempo de inferência', f"{last['analysis']['inference_ms']:.0f} ms")
+            try:
+                st.image(client.mask(last['id']), caption='Segmentação da última imagem', width=350)
+            except OSError:
+                st.warning('Máscara indisponível.')
+            st.caption('Modelo: ' + last['analysis']['model_sha256'][:16])
+        st.caption('Retenção local do coletor: 10 dias para imagens com envio confirmado.')
     elif page == "Dashboard":
         periods = {"Últimas 6 horas":6, "Últimas 24 horas":24, "Últimos 3 dias":72, "Últimos 7 dias":168}
         choice = st.selectbox("Intervalo de tempo", list(periods), index=1)

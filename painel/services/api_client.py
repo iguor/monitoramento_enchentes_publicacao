@@ -1,5 +1,6 @@
 """Leitura da API local via túnel SSH; sem substituição silenciosa por mock."""
 import json
+import os
 from urllib.parse import urlencode, urlsplit
 from urllib.request import urlopen, Request
 from urllib.error import HTTPError
@@ -27,19 +28,40 @@ class ApiClient:
         with urlopen(self.endpoint + "/image?" + urlencode({"device_id": self.device, "id": identifier}), timeout=10) as response:
             return response.read(1_000_001)
 
+    def mask(self, identifier):
+        with urlopen(self.endpoint + '/mask?' + urlencode({'device_id': self.device, 'id': identifier}), timeout=10) as response:
+            return response.read(200_001)
+
+    def analyses(self):
+        try:
+            with urlopen(self.endpoint+'/analyses?'+urlencode({'device_id':self.device}),timeout=10) as response:
+                return json.load(response)['analyses']
+        except HTTPError as exc:
+            if exc.code == 404:
+                return []  # API anterior à segmentação sem calibração.
+            raise ConnectionError('Análises indisponíveis') from exc
+        except (OSError,KeyError,ValueError) as exc:
+            raise ConnectionError('Análises indisponíveis') from exc
+
+    def analysis_image(self,name,kind='image_base64'):
+        with urlopen(self.endpoint+'/analysis-image?'+urlencode({'device_id':self.device,'id':name,'kind':kind}),timeout=10) as response:
+            return response.read(1_000_001)
+
     def configuration(self):
         return self._configuration_request(Request(self.endpoint + "/configuration?" + urlencode({"device_id": self.device})))
 
     def heartbeat(self):
         return self._configuration_request(Request(self.endpoint + "/heartbeat?" + urlencode({"device_id": self.device})))
 
-    def save_configuration(self, revision, interval, limit):
-        token_path = Path(__file__).resolve().parents[2] / "runtime/api-token.txt"
+    def save_configuration(self, revision, interval, limit, calibration=None):
+        token_path = Path(os.environ.get("MONITORAMENTO_API_TOKEN_FILE", str(Path(__file__).resolve().parents[2] / "runtime/api-token.txt")))
         try:
             token = token_path.read_text().strip()
         except OSError as exc:
             raise ValueError("Instale a chave de controle conforme docs/CONFIGURACAO_REMOTA.md.") from exc
         payload = dict(device_id=self.device, revision=revision, interval_seconds=interval, critical_level_cm=limit)
+        if calibration is not None:
+            payload["calibration"] = calibration
         request = Request(self.endpoint + "/configuration", method="PUT", data=json.dumps(payload).encode(), headers={"Content-Type":"application/json", "Authorization":"Bearer " + token})
         return self._configuration_request(request)
 

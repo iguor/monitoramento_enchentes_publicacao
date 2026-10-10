@@ -1,184 +1,153 @@
-MONITORAMENTO DE ENCHENTES - PAINEL FUNCIONAL RESTAURADO
-Atualizado em 07/10/2026
+FUNCIONAMENTO DO SISTEMA DE MONITORAMENTO DE ENCHENTES
+Atualização: 09/10/2026 — integração local da IA IARAH
 
-1. ESCOPO
-Foram restauradas as funcionalidades do painel original: login, logout,
-perfis ADM/Visitante, seis páginas, gráfico interativo, seleção de período,
-exportação CSV, atualização manual, calibração e cadastro/remoção de usuários.
-Esta versão substitui o protótipo estático. O código é versionado no GitHub;
-a disponibilidade de uma implantação pública não foi verificada nesta reorganização.
-Firebase e hardware permanecem simulados; não há notificações reais.
-Os avisos de demonstração não foram recolocados nas telas, mas esta documentação
-explicita a origem dos dados e os limites da implementação.
+1. VISÃO GERAL
 
-2. ACESSO
-ADM: adm@demo.com / Adm@12345
-Visitante: visitante@demo.com / Visita@12345
-Credencial incorreta ou usuário inexistente mostra "Acesso não permitido".
-Visitante acessa Home, Dashboard, Informações do Dispositivo e Logs.
-ADM também acessa Configuração e Recursos.
-O perfil vem do serviço, e operações administrativas também são verificadas nele.
-Sair invalida o token e limpa a interface, preservando o backend da sessão.
-Não há Super-Admin nem recuperação de senha.
+O sistema possui quatro partes: módulo de IA, coletor da Raspberry, API local e
+painel Streamlit. O Firebase e o envio de notificações externas ainda não estão
+configurados. O código de captura CSI existe, mas não foi testado com uma câmera.
+A demonstração atual pode ser feita inteiramente no Windows, com imagens locais.
+
+Fluxo: imagem -> segmentação U-Net -> cálculo geométrico calibrado -> SQLite ->
+fila de envio -> API -> Home, Dashboard e Logs.
+
+O modelo identifica regiões; ele não fornece centímetros diretamente. A conversão
+depende de escala, referência e região de interesse adequadas à câmera/cena.
+A existência de uma máscara não comprova que a altura da água está correta.
+
+2. EXECUÇÃO
+
+Na pasta principal, abrir Iniciar IA local.cmd. A API usa a porta 8010 e o painel
+usa http://localhost:8510. O dispositivo desta bancada é laboratorio-ia. Ctrl+C
+no terminal encerra os serviços locais iniciados pelo atalho.
+
+Esse modo não inicia coletor nem túnel SSH. Também não modifica os serviços da
+Raspberry ou a chave usada para acessá-la. O ambiente Python fica em ia/.venv.
+
+Para consultar a Raspberry, manter o fluxo anterior com túnel 8001 -> 8000 e
+MONITORAMENTO_API_URL=http://127.0.0.1:8001. A API e o coletor rodam por systemd.
+Parar somente a API mantém a coleta local e acumula pendências; parar o coletor
+interrompe novas medições. Fechar o túnel afeta a consulta no Windows.
 
 3. TELAS
-Home: avatar padrão, nome/perfil, quatro imagens em ordem cronológica inversa,
-indicadores de processamento e comunicação, limite crítico e última medição.
-Dashboard: gráfico interativo de nível em centímetros com linha de limite;
-períodos de 6 h, 24 h (padrão), 3 dias e 7 dias; nível atual e máximo;
-menu nativo de gráfico, atualização manual, exportação CSV e dez últimos logs.
-O CSV exporta os registros do período selecionado, em UTC, com UTF-8 BOM.
-A interface apresenta os horários em Brasília.
-Informações: modelo, câmera, temperatura, tempo de resposta, firmware e horário.
-Logs: processamento, acesso ao painel e eventos de alerta em tabelas interativas.
-Configuração: relação pixel/metro e limite crítico em cm, positivos e finitos.
-O limite atualizado aparece na Home e no gráfico. Alterar escala não recalcula
-histórico nem executa processamento real de imagens.
-Recursos: tabela de contas, cadastro ADM/Visitante e remoção de visitantes.
-Valida nome, e-mail, duplicidade, perfil e senha de pelo menos oito caracteres.
-Remoção exige confirmação. A própria conta e administradores são protegidos.
-A remoção invalida tokens existentes da conta. Não há edição de contas.
 
-4. ORIGEM E ARMAZENAMENTO
-painel/services/mock_backend.py mantém uma instância de MockBackend na memória,
-em st.session_state.backend. Não grava banco, JSON, SQLite ou arquivos de captura.
-_users guarda perfis, salts aleatórios e hashes PBKDF2 das senhas.
-_sessions associa tokens locais a usuários. _access guarda ações da sessão.
-_settings guarda calibração. _measurements é um DataFrame com sete dias de
-medições calculadas em intervalos de dois minutos, a partir do relógio atual.
-_alerts guarda cruzamentos ascendentes de limite com o limiar do evento.
-O histórico inicial de alertas usa 270 cm. Novas amostras obtidas na atualização
-usam o limite vigente; eventos anteriores não são reescritos.
+Login: e-mail/senha; erro retorna Acesso não permitido. O backend de contas é
+local à sessão do protótipo. Administradores e visitantes possuem permissões
+diferentes. Ainda não se trata de Firebase Authentication.
 
-Atualizar dados adiciona períodos completos de dois minutos ao histórico gerado.
-Se ainda não passou um intervalo, informa que não há novidade. Não há captura
-contínua em segundo plano nem envio de e-mail/push. Valores são calculados por
-funções seno para gerar uma série plausível, não por um dispositivo real.
-Temperatura, estado da câmera/banco e vários contadores continuam valores fixos.
-A mensagem de banco online é devolvida pelo mock; não verifica rede ou Firebase.
+Home: últimas imagens recebidas, limite, totais, comunicação, máscara e tempo
+de inferência quando disponíveis. Dados de hardware vêm do heartbeat do coletor.
 
-Os arquivos painel/data/static_data.json e painel/assets/dashboard.svg foram preservados como
-referência da versão estática, mas NÃO são mais usados pelo painel restaurado.
-Dados mantidos na sessão sobrevivem a reexecuções e ao botão Sair na mesma sessão.
-Recarregar a aba, perder a sessão ou reiniciar o servidor pode descartá-los.
-Sessões diferentes têm dados independentes. Não há persistência compartilhada.
-Para testar uma conta criada, saia e entre na mesma sessão, sem recarregar a aba.
+Dashboard: histórico de nível e limite; padrão de 24 horas; seleção de período e
+origem; exportação CSV e últimos registros. Consulta automática a cada 10 segundos
+no modo conectado. Cada leitura conserva seu limite histórico.
 
-5. IMAGENS
-recent_images retorna metadados das quatro últimas medições.
-frame_image, em painel/ui/components.py, desenha cada cena com Pillow em memória,
-a partir do nível informado. Não são fotos da câmera nem arquivos do Storage.
-O avatar é um desenho padrão, com cache, e não uma foto individual enviada.
-As imagens permanecem ilustrativas mesmo com os controles funcionando.
+Informações do Dispositivo: último sinal, intervalo, temperatura disponível,
+pendências, armazenamento, fonte, estado observado da câmera e última falha.
+Uma API online não comprova que há captura ativa. Upload local não gera heartbeat
+de um coletor que não está em execução.
 
-6. CÓDIGO E FUNÇÕES
-painel/app.py:
-initialize: prepara serviço e estados de login; invalida estado da versão anterior.
-clear_session: limpa estado da interface e autenticação, preservando backend.
-login: formulário, autenticação e mensagens de erro/sucesso.
-main: controla autenticação, páginas permitidas, sidebar, cabeçalho e erros.
-VERSION impede reutilizar a sessão técnica da antiga versão aberta sem login.
+Logs: medições recebidas, acessos locais ao painel e alertas registrados pelo
+coletor. Alertas locais não significam e-mail/push entregues.
 
-painel/services/mock_backend.py:
-utcnow: data/hora UTC; password_hash: PBKDF2-HMAC-SHA256, 120.000 iterações.
-__init__: cria contas, configurações, histórico e alertas iniciais.
-_create: monta cadastro interno; _public: remove hashes/salts da resposta.
-_log: registra ação; authenticate: confere senha e cria token; current_user:
-valida token; _admin: exige ADM; logout: revoga token e registra saída.
-_generate_history: gera sete dias de registros em intervalos de dois minutos.
-_crossings: extrai eventos que passaram de abaixo para acima/igual ao limite.
-refresh: avança histórico por intervalos completos e registra novos eventos.
-measurements: filtra período; recent_images: monta os quatro metadados recentes.
-settings: cópia dos parâmetros; save_settings: valida ADM e grava na sessão.
-device: indicadores; logs: tabelas de acesso, processamento e alertas.
-list_users: lista perfis públicos para ADM; add_user: valida e cria conta;
-delete_user: protege administradores, remove visitante e revoga seus tokens.
+Configuração (ADM): intervalo, limite e calibração. A API exige chave de controle
+para gravar. Os valores são persistidos e recarregados pelo coletor. Troca de
+fonte de aquisição exige reiniciar o coletor.
 
-painel/ui/components.py:
-timestamp: formata em Brasília; table: tabela interativa e tratamento de vazios;
-style: aparência; avatar: desenho padrão; frame_image: imagem ilustrativa;
-header: título e perfil; csv_bytes: conversão para download CSV.
+Recursos (ADM): contas do protótipo local. Não sincronizadas com Firebase.
 
-painel/ui/views.py:
-home, dashboard, device_info, logs, configuration e resources montam as páginas.
-require_admin valida acesso às páginas restritas. VIEWS associa menu a funções.
-Os botões, formulários e seletor não estão mais desabilitados.
-st.line_chart substituiu o SVG e st.dataframe substituiu tabelas estáticas.
+Análise IA (ADM): upload PNG/JPEG, processamento pelo modelo real, máscara,
+sobreposição, tempo de inferência, área de água, nível quando válido e registro
+no histórico. Permite baixar relatório JSON e máscara PNG. A máscara usa azul
+para água, verde para vegetação, marrom para margem e escuro para fundo.
 
-7. INTEGRAÇÃO REAL FUTURA
-Comentários FIREBASE no serviço e docs/FIREBASE.md orientam a substituição.
-Login por senha requer API cliente/REST; firebase-admin verifica tokens e gerencia
-contas, não realiza login com senha. Claims verificadas devem definir ADM.
-Admin SDK pode ignorar Security Rules; autorização no servidor continua necessária.
-Imagens reais devem ficar em Storage; metadados, medições e logs no RTDB.
-Heartbeat, inferência, persistência, sincronização offline e envio de alertas
-precisam ser implementados no dispositivo/backend. Nada disso foi ativado aqui.
-Não usar as contas locais de exemplo como autenticação de produção.
+4. IA E CALIBRAÇÃO
 
-8. EXECUÇÃO
-Abra terminal nesta pasta monitoramento_enchentes_publicacao.
-Encerre o servidor antigo com Ctrl+C e execute:
-.\.venv\Scripts\python.exe -m streamlit run app.py
-O ambiente .venv existente foi preservado. Ele não acompanha o ZIP.
-A versão funciona sem Firebase e sem internet após instalação das dependências.
-Se a .venv apontar para um Python inexistente, será preciso recriar o ambiente
-com um interpretador Python disponível antes de executar.
+ia/inference.py:
+- load_image: valida limite de tamanho, corrige orientação EXIF e converte para RGB.
+- resize_input: redimensiona por bilinear para 256 x 256 e normaliza por 255;
+  a equivalência com tf.image.resize foi conferida em teste numérico.
+- Segmenter: carrega o TFLite uma vez por instância e executa inferência protegida
+  por trava. Prefere LiteRT; permite TensorFlow como alternativa.
+- estimate: aplica argmax nas quatro classes e procura a superfície da água na
+  região configurada, com mínimo de confiança e continuidade vertical.
+- analyze: produz dados da análise, cópia PNG de entrada, máscara e sobreposição.
 
-9. VERIFICAÇÃO
-Testes cobrem login válido/inválido, saída, perfis, seis páginas, bloqueio de
-escritas de visitantes, filtro, CSV, atualização com relógio controlado,
-calibração, cadastro, confirmação de remoção e revogação de tokens.
-Na raiz, execute no PowerShell:
-Push-Location painel
-..\.venv\Scripts\python.exe -m unittest discover -s tests -v
-Pop-Location
+ia/calibration.py valida coordenadas e limites. O plano é sempre 256 x 256.
+A fórmula é nível_cm = nível_referência_cm + (Y_referência - Y_superfície) / escala.
+Como Y cresce para baixo, a subida da superfície aumenta o nível calculado.
+A escala deve vir de uma régua ou referência física, com a mesma perspectiva.
 
+A análise rejeita ausência de calibração confirmada, água sem borda consistente,
+superfície muito irregular ou nível fora da faixa. Não cria medição/alerta nessas
+condições. O coletor registra a falha no log e no próximo heartbeat.
 
-10. ORGANIZAÇÃO DO REPOSITÓRIO
-O código do painel está em painel/. O app.py da raiz encaminha a execução para
-painel/app.py, preservando o comando de inicialização e o caminho de publicação.
-requirements.txt da raiz inclui painel/requirements.txt. A configuração
-.streamlit permanece na raiz; inicie o painel pela raiz para utilizá-la.
-A .venv local foi preservada na raiz e não é enviada ao GitHub.
-raspberry/ contém o coletor sintético com SQLite, documentado em raspberry/README.md.
-backend/ contém a API local de recebimento, documentada em backend/README.md.
-O coletor pode enviar medições e imagens com confirmação e novas tentativas.
-Ainda não há integração do coletor com o painel nem Firebase real.
-Os testes estão em painel/tests/. docs/ continua reunindo as orientações gerais.
-Arquivos de execução futuros devem ficar em runtime/ e não ser versionados.
+ia/analyze.py fornece execução isolada para o painel. ia/verify.py executa o
+modelo real e testa a recusa de medir sem calibração. O notebook original de
+treinamento não foi modificado e não é executado pelo painel/coletor.
 
+5. COLETOR E API
 
-11. MODO CONECTADO OPCIONAL
-MONITORAMENTO_API_URL ativa consultas à API pelo servidor Streamlit.
-MONITORAMENTO_DEVICE_ID seleciona o dispositivo (padrão pi-001).
-services/api_client.py e ui/connected.py dentro de painel/ implementam a leitura.
-Home, Dashboard e Logs usam registros recebidos; autenticação permanece local.
-Configuração remota e telemetria de hardware não estão disponíveis.
-Não há fallback para o mock em caso de falha da API.
-Consulte docs/PAINEL_CONECTADO.md para instalação e limitações.
-As descrições anteriores das telas e dados aplicam-se ao modo padrão independente.
+raspberry/configuration.py: lê configuração relativa ao arquivo e valida controles.
+raspberry/vision_source.py: obtém arquivos locais em sequência ou captura Picamera2.
+Arquivos são repetidos após o fim da pasta; seus timestamps representam execução,
+não captura histórica. A câmera permanece sem interface gráfica.
+raspberry/main.py: agenda coleta, grava resultado e tenta sincronizar; mantém
+compatibilidade com a fonte synthetic usada nos testes anteriores.
+raspberry/storage.py: persiste medições, estado dos alertas e metadados. A migração
+adiciona extra_json sem apagar medições existentes.
+raspberry/sync.py: envia pendências e só confirma após resposta correspondente ao
+ID e dispositivo. O coletor tenta reenviar durante a espera entre coletas.
+raspberry/heartbeat.py: sinal de atividade independente da coleta, temperatura,
+fila, espaço, parâmetros, fonte e último sucesso/erro.
+raspberry/retention.py: remove PNGs locais antigos somente se enviados; mantém
+registros e alertas. Máscaras incorporadas ao banco não entram nessa limpeza.
 
+backend/server.py: API HTTP local, SQLite, recepção idempotente e leitura de
+imagens/máscaras. Rotas: /health, /readings, /image, /mask, /configuration e
+/heartbeat. Metadados da IA e consistência entre nível e calibração são validados.
+Envios de IA exigem a chave de controle quando a API possui configuração habilitada.
+backend/config_store.py: grava configuração de forma atômica e usa revisão para
+evitar sobrescrever alterações concorrentes.
 
-12. ATALHOS DE OPERAÇÃO
-deploy/controle.py oferece menu de controle dos serviços systemd na Raspberry.
-Abrir painel.cmd executa deploy/windows/painel.ps1 para iniciar túnel e painel
-no Windows, com configuração local e encerramento por Enter.
-Consulte docs/OPERACAO.md para pré-requisitos e instruções.
+6. FILA DO PAINEL E ARMAZENAMENTO
 
+painel/services/vision.py executa a IA em processo separado, para o painel não
+precisar importar TensorFlow em cada atualização. O resultado fica na sessão até
+ser registrado. Registrar grava uma fila SQLite no Windows antes de tentar enviar.
+A mesma análise não é duplicada se o botão for pressionado novamente.
 
-Configuração remota: intervalo e limite crítico podem ser salvos no coletor
-pelo painel conectado (ADM). Consulte docs/CONFIGURACAO_REMOTA.md.
+Sem API, a fila permanece local. O botão Enviar pendências tenta novamente. Nesta
+entrega, uploads Windows não têm agendador nem limpeza automática. A sincronização
+periódica da Raspberry continua independente a cada 15 segundos.
 
+Modelo: ia/unet_iarah_model.tflite.
+Bancada: runtime/local/received.sqlite3 e runtime/local/config.json.
+Uploads: runtime/ia/monitoramento.sqlite3 e runtime/ia/images/.
+Raspberry: raspberry/runtime/monitoramento.sqlite3 e raspberry/runtime/images/.
+API Raspberry: backend/runtime/received.sqlite3.
 
-Telemetria do coletor: sinal de atividade, parâmetros carregados, fila pendente
-e temperatura disponíveis no modo conectado. Consulte docs/TELEMETRIA.md.
+O histórico guarda cópias RGB PNG reduzidas a até 512 pixels no maior eixo,
+máscaras 256 x 256, calibração e SHA-256 do modelo. Preserve também as imagens
+originais fora desse fluxo para o dataset e a avaliação científica.
 
+7. OPERAÇÃO E TESTES
 
-Sincronização independente: o coletor agora tenta enviar a fila durante a espera
-entre coletas, a cada 15 segundos após a tentativa anterior. Não exige uma nova
-medição. Consulte docs/SINCRONIZACAO.md na raiz do projeto.
+deploy/local.py inicia API e painel locais e encerra seus próprios processos.
+deploy/controle.py mantém o menu de operação dos serviços da Raspberry.
+deploy/backup.py gera e verifica backup SQLite e imagens pendentes do coletor.
+deploy/verificar.py executa as suítes com os diretórios de importação corretos.
 
+Os testes cobrem persistência, alertas, falhas, reenvio sem duplicação, permissões,
+calibração, máscara e registro/exibição pela API. O teste do modelo real comprova
+execução e pré-processamento; não comprova acurácia no mundo físico.
 
-Retenção local: cópias de imagens confirmadas com mais de 10 dias são limpas
-na inicialização do coletor contínuo e a cada 24 horas. Medições, alertas e
-pendências são preservados. Guia: docs/RETENCAO.md na raiz do projeto.
+8. SITUAÇÃO DO TCC
+
+A integração local está implementada. Ainda faltam configuração do Firebase,
+notificações externas, instalação/benchmark da IA na Raspberry, câmera física,
+coleta anotada, calibração com régua e validação das metas de erro, IoU, latência
+e disponibilidade. Não é correto apresentar essas metas como resultados obtidos.
+
+Detalhes de execução: docs/INTEGRACAO_IA.md.
+Matriz dos requisitos e evidências: docs/ENTREGA_TCC.md.

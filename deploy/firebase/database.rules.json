@@ -1,0 +1,16 @@
+{
+  "rules": {
+    ".read": false,
+    ".write": false,
+    "medicoes": {
+      "$device": {
+        ".indexOn": ["timestamp_ms"]
+      }
+    },
+    "analises": {
+      "$device": {
+        ".indexOn": ["timestamp_ms"]
+      }
+    }
+  }
+}

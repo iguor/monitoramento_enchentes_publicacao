@@ -5,6 +5,7 @@ import logging
 import math
 from pathlib import Path
 import threading
+import shutil
 from urllib.request import Request, urlopen
 
 
@@ -25,10 +26,23 @@ class Heartbeat:
         self.thread = threading.Thread(target=self.run, daemon=True)
 
     def update(self, config, pending):
+        if config.get('analysis_database') and config.get('firebase_project_id'):
+            import analysis_store
+            config['_analysis_pending']=analysis_store.summary(config['firebase_project_id'],config['device_id'],config['analysis_database'])['analises_pendentes']
         with self.lock:
             self.snapshot = {k:config[k] for k in ('device_id','interval_seconds','critical_level_cm','hysteresis_cm')}
             self.snapshot.update(api_url=config.get('api_url',''), pending=pending,
                                  sampled_at=datetime.now(timezone.utc).isoformat())
+            self.snapshot.update(source_mode=config.get('source_mode', 'synthetic'),
+                                 calibration=config.get('calibration'),
+                                 last_success=config.get('_last_success'), last_error=config.get('_last_error', ''),
+                                 camera_status=config.get('_camera_status', 'não utilizada'))
+            self.snapshot.update(last_analysis=config.get('_last_analysis'),analysis_pending=config.get('_analysis_pending',0))
+            try:
+                disk = shutil.disk_usage(config['runtime_dir'])
+                self.snapshot.update(disk_free_bytes=disk.free, disk_total_bytes=disk.total)
+            except OSError:
+                self.snapshot.update(disk_free_bytes=None, disk_total_bytes=None)
 
     def start(self):
         self.thread.start()

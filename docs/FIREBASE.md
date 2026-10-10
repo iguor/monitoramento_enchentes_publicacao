@@ -1,76 +1,116 @@
-# Substituir os mocks pelo Firebase
+# Conectar o projeto Firebase IARAH
 
-Esta entrega mantém a integração real deliberadamente desativada. Procure comentários
-`FIREBASE:` em `painel/services/mock_backend.py`. Crie um adaptador com os mesmos métodos e
-substitua a instanciação de `MockBackend` em `painel/app.py` quando a infraestrutura estiver pronta.
+Projeto criado pelo responsável: **IARAH**, ID **iarah-c569a**.
+O código está disponível; a conexão real precisa das configurações locais abaixo.
+Não há ativação automática de faturamento nem envio de notificações externas.
 
-## Autenticação e autorização
+## Configuração no console
 
-1. Habilite Email/Password no Firebase Authentication.
-2. Faça o login com `pyrebase.auth().sign_in_with_email_and_password(email, password)`
-   ou a API REST `accounts:signInWithPassword`. O SDK `firebase-admin` gerencia contas
-   e verifica tokens; ele não realiza login com senha.
-3. No servidor, use `firebase_admin.auth.verify_id_token(id_token, check_revoked=True)`.
-   Derive ADM de uma custom claim `admin: true`. Claim ausente significa Visitante.
-   Não aceite o perfil enviado pelo formulário como autorização.
-4. Somente um servidor confiável, após verificar ADM, pode executar `auth.create_user`,
-   `auth.delete_user` ou `auth.set_custom_user_claims`.
-5. Implemente expiração/renovação de ID tokens, revogação e tratamento de erros de rede.
-   Limpe tokens e dados privados no logout; nunca registre senha ou token em logs.
-6. O Admin SDK possui privilégios que podem ignorar as regras do RTDB. Por isso,
-   mantenha validação de identidade e permissão em **todas** as operações do serviço.
-   Se usar acesso com token do cliente, configure também as Security Rules do banco.
-7. Falha de credencial deve produzir “Acesso não permitido”; indisponibilidade de rede
-   deve produzir mensagem de falha de conexão, sem liberar uma sessão de demonstração.
+1. Em Authentication, habilite o provedor E-mail/senha e crie o primeiro usuário.
+2. Crie o Realtime Database em modo bloqueado. Copie sua URL exata.
+3. Em Configurações do projeto → Geral, obtenha a Web API Key (se necessário,
+   registre uma aplicação Web para exibir a configuração).
+4. Em Configurações do projeto → Contas de serviço → Firebase Admin SDK, gere
+   uma chave privada. Guarde o JSON em `runtime/firebase/service-account.json`.
+   Esse arquivo fica no servidor, não no navegador, e a pasta runtime é ignorada
+   pelo Git. Não envie seu conteúdo pelo chat.
+5. Storage é opcional nesta etapa. Firebase Cloud Storage exige atualmente plano
+   Blaze com faturamento vinculado; sem bucket, as imagens permanecem na API/fila
+   local e somente os metadados são enviados ao Realtime Database.
 
-Guarde credenciais em `st.secrets`/variáveis do servidor. O arquivo
-`.streamlit/secrets.toml` já está ignorado pelo Git. Nunca faça download da chave
-de serviço para o navegador e não inclua a chave no repositório.
+No PowerShell da raiz do projeto:
 
-## Contratos de dados e vínculo com o TCC
+```powershell
+.\ia\.venv\Scripts\python.exe deploy/firebase_setup.py --configure
+.\ia\.venv\Scripts\python.exe deploy/firebase_setup.py --check
+.\ia\.venv\Scripts\python.exe deploy/firebase_setup.py --grant-admin SEU_EMAIL
+```
 
-O TCC usa `medicoes/{timestamp_iso}`, `alertas/{timestamp_iso}` e `configuracoes`.
-Os comentários do protótipo sugerem uma extensão por dispositivo (`pi-001`), útil
-para expansão, mas **não são um esquema implantado**. Pode-se preservar o esquema
-original e adaptar os caminhos no serviço.
+O assistente pergunta ID, URL, API Key, bucket opcional e caminho do JSON. A chave
+não é exibida. O arquivo gerado é `runtime/firebase-config.json`, ignorado pelo Git.
+O comando de ADM deve usar a conta que você já criou no console. Ele altera uma
+custom claim; faça login novamente depois de aplicá-la.
 
-| Contrato do painel | Campo do TCC / conversão |
-|---|---|
-| `timestamp` | Instante UTC da chave ISO ou campo explícito; sugerido epoch ms para consultas |
-| `nivel_cm` | `medicoes/.../nivel_cm` |
-| `pixels_per_meter` | `configuracoes/calibracao/pixels_por_cm × 100` |
-| `critical_level_cm` | `configuracoes/limiar_alerta_cm` |
-| Referência física futura | `configuracoes/calibracao/linha_referencia_px` |
-| URL de imagem | `medicoes/.../imagem_url` |
-| Temperatura | `medicoes/.../metadados/temperatura_cpu` |
-| Inferência | `medicoes/.../metadados/tempo_inferencia_ms` |
+## Abrir o painel com login real
 
-Não confundir limite crítico em centímetros com linha de referência em pixels.
-Para escrever a escala de volta ao esquema do TCC, divida px/m por 100.
-Valide a calibração da região de interesse na Raspberry Pi antes de produzir medidas.
+Use `Iniciar Firebase.cmd` e abra http://localhost:8511. Esse modo usa Authentication;
+as senhas iniciais do protótipo local não são usadas. A barra lateral mostra
+`Login: firebase` e permite escolher **Firebase** como fonte de medições.
 
-Mantenha bytes de imagem no Cloud Storage/Firebase Storage; no RTDB armazene somente
-metadados e caminho/URL. Faça leituras autorizadas no servidor, com limite de tamanho,
-timeout e fallback visual; não suponha que URLs do bucket sejam públicas.
-Troque `frame_image` por carregamento dos bytes retornados pelo adaptador e `avatar`
-pela foto do perfil, com fallback para o avatar padrão.
+O painel verifica a assinatura do ID token e revogação; renova a sessão quando
+necessário. Visitantes continuam limitados a quatro páginas. Gestão de usuários
+exige ADM verificado. O Admin SDK opera no servidor e as permissões são verificadas
+no código antes das operações. Sem conexão válida, a sessão não recebe acesso local
+como alternativa. Os testes recebidos continuam disponíveis como fonte de imagens.
 
-Para histórico: use `order_by_child('timestamp')`, `start_at`, `end_at`, índices
-`.indexOn` e paginação. Carregue quatro imagens recentes para Home e lotes limitados
-de logs. Conserve timestamps UTC e converta apenas para apresentar ao usuário.
-O status Online deve derivar de heartbeat recente, não de um valor fixo.
+## Sincronizar a API com a nuvem
 
-## Alertas e Raspberry Pi
+A fila Raspberry → API local permanece como antes. Uma segunda fila, no banco da
+API, controla API → Firebase. Ela envia somente leituras `source=ia`, conserva
+pendências após erro e usa chaves estáveis por dispositivo/ID para impedir duplicação.
+Sem bucket, o campo `images_location` é `local_api`; com bucket, é `firebase_storage`.
+As imagens no Storage são privadas e acessadas pelo SDK no servidor.
 
-A Raspberry Pi/FastAPI deve capturar e processar, salvar dados, comparar com o limite,
-enviar alertas e registrar o resultado. O Streamlit apenas visualiza e configura.
-Implemente deduplicação de alertas, fila offline e sincronização no dispositivo/backend;
-nunca dependa de alguém manter o dashboard aberto para disparar uma notificação.
+Na Raspberry, instale `backend/requirements-firebase.txt` na .venv e configure
+as credenciais do próprio dispositivo. Não copie o JSON de configuração Windows
+sem ajustar o caminho do arquivo de conta de serviço.
 
-Logs de acesso devem ser persistidos no backend e não alteráveis por visitantes.
-O pedido permite visitantes lerem esses logs; defina quais dados pessoais realmente
-precisam aparecer antes de usar dados reais.
+```bash
+.venv/bin/python -m pip install -r backend/requirements-firebase.txt
+.venv/bin/python deploy/firebase_setup.py --configure
+.venv/bin/python backend/firebase_sync.py --once
+.venv/bin/python backend/firebase_sync.py --status
+```
 
-Referências: [Admin Auth](https://firebase.google.com/docs/auth/admin),
-[ID tokens](https://firebase.google.com/docs/auth/admin/verify-id-tokens),
-[custom claims](https://firebase.google.com/docs/auth/admin/custom-claims).
+Para iniciar automaticamente depois da verificação:
+
+```bash
+sudo cp deploy/systemd/enchentes-firebase.service /etc/systemd/system/
+sudo systemctl daemon-reload
+sudo systemctl enable --now enchentes-firebase
+journalctl -u enchentes-firebase -f -o cat
+```
+
+O processo tenta novamente a cada 15 segundos. Configuração remota é publicada em
+`configuracoes/{device}` e aplicada ao arquivo local quando a revisão muda. O sinal
+do coletor é publicado em `dispositivos/{device}`. O painel mostra confirmação somente
+quando o heartbeat contém os parâmetros aplicados.
+
+Para a bancada Windows já iniciada por `deploy/local.py`, substitua os caminhos:
+
+```powershell
+.\ia\.venv\Scripts\python.exe backend/firebase_sync.py --database runtime/local/received.sqlite3 --config runtime/local/config.json --once
+```
+
+Essa bancada usa o dispositivo `laboratorio-ia`; para consultá-la no painel Firebase,
+defina MONITORAMENTO_DEVICE_ID=laboratorio-ia antes de iniciar. A Raspberry usa pi-001.
+
+## Esquema e regras
+
+- `medicoes/{device}/{id}`: timestamp UTC, timestamp_ms, nível em cm/m, limite,
+  origem, metadados da IA e caminho das imagens quando disponíveis.
+- `alertas/{device}/{id}`: evento de cruzamento do limite. O campo de notificação
+  permanece `nao_configurada`; ainda não representa um e-mail/push enviado.
+- `configuracoes/{device}`: intervalo, limite, histerese, calibração e revisão.
+- `dispositivos/{device}`: heartbeat e horário de recebimento.
+- `logs/acessos`: registros de acesso autenticado.
+
+Os arquivos `deploy/firebase/database.rules.json` e `storage.rules` fornecem
+regras fechadas: o banco não aceita leitura nem escrita diretas de clientes; só o
+servidor (Admin SDK, no painel e na Raspberry) acessa os dados. O arquivo mantém
+apenas os índices `timestamp_ms` exigidos pelas consultas. O Admin SDK não depende dessas regras para autorização,
+portanto os checks de usuário/perfil no servidor continuam obrigatórios.
+
+A consulta do histórico possui limite de 10.000 registros e índice timestamp_ms.
+Sem Storage configurado, o painel procura imagens na API (se MONITORAMENTO_API_URL
+estiver configurado) ou na fila local do computador que executa o painel.
+
+Os testes automatizados desta etapa usam respostas controladas do SDK para conferir
+regras, renovação/revogação, filas e falhas. Não comprovam conexão com seu projeto;
+`firebase_setup.py --check` e uma sincronização confirmada fazem essa verificação real.
+
+Referências oficiais:
+- https://firebase.google.com/docs/admin/setup
+- https://firebase.google.com/docs/reference/rest/auth
+- https://firebase.google.com/docs/auth/admin/custom-claims
+- https://firebase.google.com/docs/storage/web/start
