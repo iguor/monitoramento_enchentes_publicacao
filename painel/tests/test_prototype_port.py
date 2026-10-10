@@ -39,6 +39,9 @@ class PrototypePortTests(unittest.TestCase):
             app.button[0].click().run()
             self.assertFalse(app.exception)
             self.assertEqual(len(app.sidebar.radio[0].options),7)
+            # A Home atual mostra as máscaras por classe somente após ativar este seletor.
+            app.toggle(key='home_layers').set_value(True).run()
+            self.assertFalse(app.exception)
             self.assertTrue(any(title.value=='Máscara de cada camada detectada' for title in app.subheader))
             self.assertEqual({item.label for item in app.metric}&{'Fundo','Vegetação','Margem','Água'},{'Fundo','Vegetação','Margem','Água'})
             self.assertTrue(any(item.value=='Aguardando calibração' for item in app.metric))
