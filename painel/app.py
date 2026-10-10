@@ -6,7 +6,7 @@ from ui.components import header, style
 from ui.views import VIEWS
 
 st.set_page_config(page_title="Monitoramento de Enchentes", page_icon="🌊", layout="wide")
-VERSION = "firebase-login-feedback-2026-10-10"
+VERSION = "fonte-unica-firebase-2026-10-10"
 
 
 def initialize():
@@ -109,15 +109,17 @@ def main():
         st.title("🌊 Enchentes")
         st.caption("Barra de mais opções")
         page=st.radio("Navegação",allowed,key="navigation",label_visibility="collapsed")
-        choices = ['Testes IA recebidos', 'API do coletor']
-        if st.session_state.auth_mode in ('firebase','prototype'):
-            choices.append('Firebase')
-        if os.environ.get('MONITORAMENTO_DEPLOYMENT') == 'cloud':
-            choices=['Firebase']
-        if st.session_state.get('data_source') not in choices:
-            st.session_state.pop('data_source', None)
-        requested = {'api':'API do coletor', 'firebase':'Firebase'}.get(os.environ.get('MONITORAMENTO_FONTE'))
-        source = st.selectbox('Dados exibidos', choices, index=choices.index(requested) if requested in choices else 0, key='data_source')
+        # Com login Firebase (Pi e nuvem) a única fonte é o Firebase; o seletor só existe no modo local de desenvolvimento.
+        if st.session_state.auth_mode in ('firebase','prototype') or os.environ.get('MONITORAMENTO_DEPLOYMENT') == 'cloud':
+            source = 'Firebase'
+            st.session_state['data_source'] = source
+            st.caption('Dados: Firebase (Realtime Database)')
+        else:
+            choices = ['Testes IA recebidos', 'API do coletor']
+            if st.session_state.get('data_source') not in choices:
+                st.session_state.pop('data_source', None)
+            requested = {'api':'API do coletor'}.get(os.environ.get('MONITORAMENTO_FONTE'))
+            source = st.selectbox('Dados exibidos', choices, index=choices.index(requested) if requested in choices else 0, key='data_source')
         st.caption('Login: ' + user.get('auth_provider',st.session_state.auth_mode))
         st.caption('Versão: '+VERSION)
         st.divider()

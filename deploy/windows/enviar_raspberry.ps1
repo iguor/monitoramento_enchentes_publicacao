@@ -20,6 +20,10 @@ if ((Test-Path -LiteralPath $account) -and (Test-Path -LiteralPath $config)) {
     Invoke-Checked 'scp' @($account,"${Destino}:~/monitoramento_enchentes/runtime/firebase/service-account.json")
     Invoke-Checked 'scp' @($config,"${Destino}:~/monitoramento_enchentes/runtime/firebase-config.json")
     Invoke-Checked 'ssh' @($Destino,'chmod 600 ~/monitoramento_enchentes/runtime/firebase/service-account.json ~/monitoramento_enchentes/runtime/firebase-config.json')
+    # O config do Windows aponta para um caminho de Windows; na Raspberry o caminho da chave precisa ser o dela.
+    $fix="python3 -c \"import json,os;p=os.path.expanduser('~/monitoramento_enchentes/runtime/firebase-config.json');d=json.load(open(p));d['service_account']=os.path.expanduser('~/monitoramento_enchentes/runtime/firebase/service-account.json');json.dump(d,open(p,'w'),indent=2)\""
+    Invoke-Checked 'ssh' @($Destino,$fix)
+    Invoke-Checked 'ssh' @($Destino,'sudo systemctl restart enchentes-painel enchentes-firebase')
 }
 Write-Host 'Arquivos enviados. Agora, na Raspberry:'
 Write-Host 'cd ~/monitoramento_enchentes'
