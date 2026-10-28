@@ -9,14 +9,18 @@ notebook, modelo (`unet_iarah_model.tflite`) ou resultado do Nathan foi alterado
 | `ia/validar_modelo.py` | Reconstrói a divisão treino/validação (seed 42), mede o IoU do modelo TFLite e das condições simuladas; opção `--varredura`. Gera `RESULTADOS_TESTES/divisao_treino_validacao.csv` e `validacao_reproduzida.csv`. |
 | `ia/converter_mascaras.py` | Script de conversão RGB (CVAT) para índices 0 a 3 que faltava no repositório. Confere as 113 máscaras e interrompe se achar cor desconhecida. |
 | `ia/Masks_RGB_TCC/` | Máscaras coloridas na convenção do TCC (Fundo preto, Vegetação verde, Margem marrom, Água azul), geradas a partir das originais. |
-| `ia/benchmark.py` | Mede o tempo de inferência por número de threads na Raspberry. Ainda não executado na Pi. |
+| `ia/benchmark.py` | Mede o tempo de inferência por número de threads na Raspberry. Executado na Pi em 18/10/2026; resultados em `ia/RESULTADOS_TESTES/benchmark_raspberry.json`. |
+| `ia/otimizar_modelo.py` | Gera variantes do mesmo modelo (fp16 para fp32, int8 dinâmico, int8 estático calibrado com imagens de treino) e compara tamanho, tempo, IoU na validação e concordância de pixels com o original. Saída em `runtime/modelos_otimizados/` e `RESULTADOS_TESTES/comparacao_formatos.csv`. Mesma arquitetura e mesmos pesos; nada é retreinado. Ainda não executado. |
+| `ia/converter_keras.py` (novo) | Abre o modelo Keras original do Nathan e gera TFLite fp32, fp16, int8 dinâmico e int8 estático (calibrado com imagens de treino); mede o IoU do Keras e de cada variante na mesma validação | Separar o efeito da conversão para TFLite e testar a quantização int8 direto da fonte. Ainda não executado. |
+| `ia/requirements-otimizacao.txt` | Dependências do ambiente separado `.venv-otimizar`, usado só nessa etapa. |
+| `ia/tests/test_runtime_options.py` | 3 testes: padrão de 2 threads, validação de `IARAH_THREADS` e `IARAH_MODEL`. |
 | `ia/ALTERACOES_2026-10-16.md` | Este relatório. |
 
 ## Arquivos alterados
 | Arquivo | Mudança | Motivo |
 |---|---|---|
 | `segmentation_media.py` | Cor do Fundo de (35, 45, 65) para preto (0, 0, 0). `layers()` continua reconhecendo a cor antiga. | O TCC (3.2.2) descreve Fundo preto, Vegetação verde, Margem marrom e Água azul. Análises já gravadas no Firebase continuam lidas corretamente. |
-| `ia/inference.py` | `num_threads` deixou de ser fixo em 2: usa `IARAH_THREADS` (1 a 16) ou até 4 núcleos. | A Raspberry Pi 4 tem 4 núcleos e a inferência leva cerca de 7 s. Ganho ainda não medido; para voltar ao valor anterior, defina `IARAH_THREADS=2`. |
+| `ia/inference.py` | `num_threads` agora pode ser definido por `IARAH_THREADS` (1 a 16); o padrão continua 2. Nova variável `IARAH_MODEL` para testar outra variante do modelo sem substituir o arquivo entregue. | Benchmark na Raspberry Pi 4 (18/10/2026, duas rodadas em ordens opostas): 2 threads é o melhor (6,9 a 7,4 s); 1 thread 8,8 a 9,2 s; 4 threads 8,7 a 9,7 s. Sem throttling (`get_throttled=0x0`). |
 | `deploy/package_raspberry.py` | O pacote da Raspberry passou a excluir `ia/Imagens`, `ia/Masks_Convert`, `ia/Masks_RGB` e `ia/Masks_RGB_TCC`. | O dataset soma centenas de MB e só é usado no Windows; o pacote enviado à Pi continua com código, modelo e `ia/benchmark.py`. |
 | `deploy/tests/test_raspberry_setup.py` | Teste do pacote cobre a exclusão do dataset e a inclusão de `ia/benchmark.py`. | Protege a regra acima. |
 
@@ -32,6 +36,40 @@ Suíte completa (`deploy/verificar.py`) em 18/10/2026: 71 testes, todos aprovado
 ## Pontos abertos (não alterados)
 - Experimento 7 (chuva, noite, noite + chuva) e a métrica Não-água dos experimentos 5 e 6 não estão no repositório; a simulação do notebook (`_add_rain`) não reproduz os números do TCC. Aguardam o código do Nathan.
 - A validação de 17 imagens também escolhe o melhor checkpoint (EarlyStopping e ModelCheckpoint em `val_loss`); não há conjunto de teste separado.
-- Tempo de inferência de cerca de 7 s na Pi contra a meta de 200 ms: exige modelo menor (retreino) ou quantização; medir com `ia/benchmark.py`.
+- Tempo de inferência na Pi medido em 18/10/2026: melhor caso 2 threads, 6,9 a 7,4 s, contra a meta de 200 ms; RAM de pico 577 MB. Exige modelo menor (retreino) ou quantização.
 - `estimate()` assume uma vista vertical (parede ou régua) para converter a borda da água em centímetros.
 - Notebook: `.numpy()` dentro de `Dataset.map` (chuva), brilho aplicado antes da normalização e nomes de checkpoint diferentes, descritos em `ANALISE_E_AMBIENTE.md`.
+
+## Resultados dos testes de 24/10/2026
+
+- **Keras x TFLite entregue (17 imagens de validação):** o Keras reproduz o baseline do TCC (Água 0,7009; Margem 0,3166; Vegetação 0,0356; Fundo 0,5967, contra 0,6987/0,3153/0,0382/0,5949 no TCC). O `.tflite` entregue dá Água 0,6819 e Margem 0,2831, com 87,25% de concordância pixel a pixel com o Keras. Uma conversão nova do mesmo Keras para fp16 (`runtime/modelos_otimizados/keras_fp16.tflite`, 62,1 MB, mesmo tempo) dá 99,99% de concordância. Ou seja: o `.tflite` entregue não corresponde ao Keras entregue. **Pergunta ao Nathan:** de qual checkpoint e com qual conversão saiu o `.tflite`?
+- **Experimento 7 reproduzido com o `.tflite` entregue (5 sementes):** a tendência do TCC se mantém (chuva −4 pt na Água; noite −26 pt; noite+chuva −27 pt; Margem cai a ~0,03 à noite). Diferenças absolutas de até 0,06 em relação ao TCC, que usou o Keras e uma semente desconhecida. Saída em `ia/RESULTADOS_TESTES/validacao_experimento7.csv`.
+- **Quantização int8:** IoU da Água cai 0,0085 (estático) ou sobe 0,0026 (dinâmico); concordância 96,05% e 99,10%. No PC (x86) o int8 ficou mais lento (estático 6,0 a 6,9 s; dinâmico 14,4 s contra 0,69 s do fp16). As variantes "float de reserva" e "só inteiro" saíram idênticas, então o modo só-inteiro não foi aplicado. Falta medir na Pi.
+- **`deploy/raspberry_setup.py`:** a mensagem final agora mostra o painel pelo IP da Pi (`hostname -I`), além do nome, porque o Windows nem sempre resolve `raspberrypi4`.
+
+## Resultados dos testes de 25/10/2026
+
+- **Experimento 7 com o fp16 convertido do Keras:** reproduz o TCC (Água: baseline 0,7009; chuva 0,6581 ± 0,0118; noite 0,3799; noite+chuva 0,3631, contra 0,6987/0,6322/0,3840/0,3621 no TCC). Isso confirma que as métricas do TCC são do Keras, e não do `.tflite` entregue. `validacao_experimento7.csv` agora guarda esta rodada.
+- **int8 estático na Pi:** melhor caso 4 threads, 2,93 s (2 threads: 3,56 s; 1 thread: 5,02 s), RAM de pico 228 MB, sem throttling. Detalhes em `ia/RESULTADOS_TESTES/benchmark_raspberry_int8.json`. O TC1 já prevê quantização INT8 como otimização possível.
+- **Suítes:** 67 de 69 testes passaram com `.venv`. As duas falhas do painel são só falta do `firebase-admin` nesse ambiente.
+
+## Modelo final do Nathan (recebido em 28/10/2026)
+
+- **Arquivos:** `unet_iarah_resnet_final.keras` (salvo em 25/10/2026, Keras 3.13.2) e `unet_iarah_resnet_final.tflite` (81.878.260 bytes, fp16, SHA-256 9f70282a…88be4f).
+- **O que mudou em relação ao modelo antigo:** U-Net com codificador ResNet50 (blocos 3-4-6-3, BatchNormalization, conexões de atalho do conv1 ao conv4) em vez da U-Net original; entrada 384 x 384 em vez de 256 x 256; camada `preprocess_input` da ResNet50 (RGB→BGR e subtração da média do ImageNet) dentro do próprio modelo e do `.tflite`; perda própria `combinacao_loss`; Adam com lr final de 1,6e-5. São cerca de 41 milhões de parâmetros, contra 31 milhões.
+- **Consequência:** `inference.py`, `validar_modelo.py`, `converter_keras.py`, `otimizar_modelo.py`, a calibração (plano 256 x 256) e os testes da IA supõem 256 x 256 com imagem / 255, então o pipeline atual recusa este modelo. Todos os números de IoU, do Experimento 7, do int8 e de tempo na Pi são do modelo antigo.
+- **`ia/avaliar_modelo_final.py` (novo):** avalia o `.tflite` final sem alterar o pipeline, em qualquer tamanho de entrada. Testa as duas escalas de entrada possíveis (0 a 1 e 0 a 255), compara com o Keras (`--keras`) e repete o Experimento 7 (`--exp7`).
+
+### Resultados do modelo final (28/10/2026, 17 imagens da divisão antiga, Keras = TFLite em 99,96%)
+
+- **Escala da entrada:** 0 a 255 (Água 0,8261). Com imagem / 255 o modelo não reconhece a água (Água 0,0000). A inferência precisará multiplicar por 255 antes de entrar no modelo; confirmar com o Nathan.
+- **Baseline (IoU por imagem):** Água 0,8261; Margem 0,4934; Vegetação 0,1337; Fundo 0,7100, contra 0,6987/0,3153/0,0382/0,5949 do modelo antigo. Pode estar otimista se as 17 imagens entraram no treino do modelo final.
+- **Experimento 7, Água (5 sementes):** chuva 0,6302 (−23,7% sobre o baseline; antigo −9,5%); noite 0,4611 (−44,2%; antigo −45,0%); noite+chuva 0,2472 (−70,1%; antigo −48,2%). Fundo e Margem melhoram em todas as condições, mas o ganho de Água se perde com chuva e é pior que o antigo em noite+chuva (0,2472 contra 0,3621).
+- **Tempo no PC:** 761 ms com 2 threads, parecido com o modelo antigo. Na Pi ainda não foi medido.
+- **Suítes:** 74 de 74 testes passaram com `.venv` (`deploy\verificar.py`).
+
+### Benchmark do modelo final na Pi (28/10/2026)
+
+- 2 threads: 4,89 s (melhor); 4 threads: 6,21 s; 1 thread: 6,76 s. RAM de pico 632 MB; sem throttling (`0x0`); temperatura de 34,0 a 32,6 °C. Detalhes em `ia/RESULTADOS_TESTES/benchmark_raspberry_final.json`.
+- Mais rápido que o modelo antigo em fp16 (6,9 s), apesar da entrada 384 x 384, mas ainda cerca de 24 vezes acima do RNF01 (200 ms). Só uma rodada.
+- **Fluxo Pi → Firebase → painel na nuvem conferido:** o painel publicado mostrou "Firebase acessível", coletor com comunicação recente (último contato 28/10/2026 20:33:16), câmera online, 0 registros pendentes e análises a cada 2 min com o modelo antigo (SHA b13da76f…, 6,6 a 7,8 s por inferência, sem calibração).

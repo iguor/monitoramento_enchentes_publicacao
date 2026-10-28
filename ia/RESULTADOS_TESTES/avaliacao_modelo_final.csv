@@ -1,0 +1,8 @@
+modelo,escala_entrada,condicao,iou_Fundo,iou_Vegetação,iou_Margem,iou_Água,pixels_Fundo,pixels_Vegetação,pixels_Margem,pixels_Água
+TFLite,0 a 1 (imagem / 255),baseline,0.568,0.0,0.2038,0.0,0.5813,0.0,0.4187,0.0
+TFLite,0 a 255 (pixels brutos),baseline,0.71,0.1337,0.4934,0.8261,0.4475,0.0228,0.1807,0.349
+Keras,0 a 255 (pixels brutos),baseline,0.71,0.1336,0.4934,0.826,0.4475,0.0227,0.1808,0.3489
+TFLite,0 a 255 (pixels brutos),baseline,0.71,0.1337,0.4934,0.8261,,,,
+TFLite,0 a 255 (pixels brutos),chuva,0.6437,0.0813,0.2996,0.6302,,,,
+TFLite,0 a 255 (pixels brutos),noite,0.5711,0.0,0.3155,0.4611,,,,
+TFLite,0 a 255 (pixels brutos),noite + chuva,0.5478,0.0001,0.249,0.2472,,,,

@@ -76,11 +76,48 @@ def montar_cenarios(fator_noite=0.25, intensidade_chuva=0.3):
 
 CENARIOS = montar_cenarios()
 
+# Experimento 7 do Nathan, transcrito do código que ele enviou em 21/10/2026.
+EXP7_REFERENCIA = {  # IoU médio por imagem informado no TCC: Água, Margem, Vegetação, Fundo
+    'baseline': (0.6987, 0.3153, 0.0382, 0.5949),
+    'chuva': (0.6322, 0.2900, 0.0174, 0.5740),
+    'noite': (0.3840, 0.0459, 0.0000, 0.4848),
+    'noite + chuva': (0.3621, 0.0369, 0.0000, 0.4761),
+}
 
-def avaliar(pares, prever, cenarios=CENARIOS, carregar=None):
+
+def noite_exp7(tensor):
+    """Escurece para 35% e soma 0,05 ao canal azul."""
+    return np.clip(tensor * 0.35 + np.array([0.0, 0.0, 0.05], dtype=np.float32), 0, 1).astype(np.float32)
+
+
+def chuva_exp7(tensor, rng, intensidade=0.5):
+    """100 riscos de 8 a 24 px, inclinação de -3 a 3, cor (0,85; 0,85; 0,9), depois contraste 0,85."""
+    img = tensor[0].copy()
+    h, w, _ = img.shape
+    for _ in range(int(intensidade * 200)):
+        x, y = int(rng.integers(0, w)), int(rng.integers(0, h))
+        comprimento, inclinacao = int(rng.integers(8, 25)), int(rng.integers(-3, 4))
+        for i in range(comprimento):
+            yy, xx = y + i, x + int(i * inclinacao / 10)
+            if 0 <= yy < h and 0 <= xx < w:
+                img[yy, xx] = (0.85, 0.85, 0.9)
+    media = img.mean(axis=(0, 1), keepdims=True)  # tf.image.adjust_contrast: (x - média do canal) * fator + média
+    return np.clip((img - media) * 0.85 + media, 0, 1)[None].astype(np.float32)
+
+
+def cenarios_exp7():
+    return {
+        'baseline': lambda t, rng: t,
+        'chuva': lambda t, rng: chuva_exp7(t, rng),
+        'noite': lambda t, rng: noite_exp7(t),
+        'noite + chuva': lambda t, rng: noite_exp7(chuva_exp7(t, rng)),  # a chuva vem primeiro, como no notebook
+    }
+
+
+def avaliar(pares, prever, cenarios=CENARIOS, carregar=None, semente=42):
     resultado = {}
     for nome, transforma in cenarios.items():
-        rng = np.random.default_rng(42)
+        rng = np.random.default_rng(semente)
         por_imagem, inter, uniao = [], np.zeros(4), np.zeros(4)
         for img, msk in pares:
             tensor = carregar(img)
@@ -101,6 +138,8 @@ def main():
     ap.add_argument('--saida', default=ROOT / 'RESULTADOS_TESTES')
     ap.add_argument('--fator-noite', type=float, default=0.25, help='multiplicador de brilho da noite simulada')
     ap.add_argument('--intensidade-chuva', type=float, default=0.3, help='0,3 = 150 riscos, como o notebook')
+    ap.add_argument('--exp7', action='store_true', help='reproduz o Experimento 7 com o código do Nathan, em várias sementes')
+    ap.add_argument('--sementes', type=int, default=5, help='quantidade de sementes do --exp7 (a partir de 42)')
     ap.add_argument('--varredura', action='store_true', help='testa vários fatores de noite e intensidades de chuva (só IoU da Água)')
     args = ap.parse_args()
     from ia.inference import Segmenter, resize_input
@@ -121,6 +160,25 @@ def main():
         return seg.interpreter.get_tensor(seg.output['index'])[0].argmax(-1)
 
     pares = [(imgs[i], msks[i]) for i in val]
+    if args.exp7:
+        medias = {nome: [] for nome in EXP7_REFERENCIA}
+        for semente in range(42, 42 + args.sementes):
+            res = avaliar(pares, prever, cenarios_exp7(), carregar, semente=semente)
+            for nome in medias:
+                medias[nome].append(res[nome][0])
+        saida = Path(args.saida); saida.mkdir(parents=True, exist_ok=True)
+        ordem = [3, 2, 1, 0]  # Água, Margem, Vegetação, Fundo
+        with open(saida / 'validacao_experimento7.csv', 'w', newline='', encoding='utf-8') as f:
+            w = csv.writer(f); w.writerow(['condicao', 'fonte'] + [CLASSES[i] for i in ordem])
+            print(f'Experimento 7 com o código do Nathan, {args.sementes} sementes (média ± desvio). Ordem: Água, Margem, Vegetação, Fundo')
+            for nome, valores in medias.items():
+                m, d = np.mean(valores, axis=0), np.std(valores, axis=0)
+                w.writerow([nome, 'reproduzido (média)'] + [f'{m[i]:.4f}' for i in ordem])
+                w.writerow([nome, 'reproduzido (desvio)'] + [f'{d[i]:.4f}' for i in ordem])
+                w.writerow([nome, 'TCC'] + [f'{v:.4f}' for v in EXP7_REFERENCIA[nome]])
+                print(f'{nome:14s} reproduzido:', ' '.join(f'{m[i]:.4f}±{d[i]:.4f}' for i in ordem))
+                print(f'{"":14s} TCC        :', ' '.join(f'{v:.4f}' for v in EXP7_REFERENCIA[nome]))
+        return
     if args.varredura:
         print('Varredura (IoU da Água, média por imagem). Compare com o TCC: chuva 0,6322 | noite 0,3840 | noite+chuva 0,3621')
         for f in (0.8, 0.7, 0.6, 0.5, 0.4, 0.3, 0.2):

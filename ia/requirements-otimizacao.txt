@@ -1,0 +1,6 @@
+# Ambiente separado (.venv-otimizar) só para gerar variantes do modelo; não vai para a Raspberry.
+tensorflow==2.20.0
+ai-edge-litert==2.3.0
+ai-edge-quantizer
+numpy
+Pillow

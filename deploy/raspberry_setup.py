@@ -98,6 +98,16 @@ def prepare_inputs():
         raise RuntimeError('As imagens de teste não foram incluídas no projeto.')
 
 
+def panel_addresses(port=8501):
+    """Endereços do painel: por IP, que funciona em qualquer rede; o nome nem sempre é resolvido pelo Windows."""
+    try:
+        result=subprocess.run(['hostname','-I'],capture_output=True,text=True,timeout=5)
+        ips=[ip for ip in result.stdout.split() if '.' in ip]
+    except (OSError,subprocess.SubprocessError):
+        ips=[]
+    urls=[f'http://{ip}:{port}' for ip in ips]+[f'http://{platform.node()}:{port}']
+    return ' ou '.join(urls)
+
 def install_services(root,user,firebase,start=False):
     folder=root/'runtime/systemd';folder.mkdir(parents=True,exist_ok=True)
     selected=list(SERVICES) if firebase else list(SERVICES[:-1])
@@ -158,7 +168,7 @@ def main():
             import pwd
             firebase=(ROOT/'runtime/firebase-config.json').is_file() and (ROOT/'runtime/firebase/service-account.json').is_file()
             install_services(ROOT,pwd.getpwuid(os.getuid()).pw_name,firebase,args.start)
-            print('Serviços reparados. Abra http://raspberrypi4:8501 — prototipo@iarah.local / Iarah@2026')
+            print(f'Serviços reparados. Abra {panel_addresses()} — prototipo@iarah.local / Iarah@2026')
             return 0
         run('sudo','apt-get','update')
         run('sudo','apt-get','install','-y','python3-venv','python3-picamera2','libopenblas0')
@@ -182,7 +192,7 @@ def main():
         import pwd
         user=pwd.getpwuid(os.getuid()).pw_name
         install_services(ROOT,user,firebase,args.start)
-        print('Abra http://raspberrypi4:8501 na mesma rede. Login: prototipo@iarah.local / Iarah@2026')
+        print(f'Abra {panel_addresses()} na mesma rede. Login: prototipo@iarah.local / Iarah@2026')
         print('Estado e logs: python3 deploy/controle.py')
         if not firebase:
             print('Firebase não configurado nesta Pi: painel local disponível, envio à nuvem desativado.')

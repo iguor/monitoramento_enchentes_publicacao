@@ -1,0 +1,21 @@
+{
+  "origem": "Valores transcritos da saída do terminal da Raspberry Pi 4 (ia/benchmark.py). O arquivo original runtime/benchmark_final.json está na Pi.",
+  "data": "2026-10-28",
+  "modelo": "runtime/unet_iarah_resnet_final.tflite",
+  "modelo_bytes": 81878260,
+  "sha256": "9f70282ac01183f0db2fe14307ea94fa7e129286fa1182ddff5310dec988be4f",
+  "entrada": "384x384",
+  "execucoes_por_configuracao": 5,
+  "servicos_parados": true,
+  "requisito_RNF01_ms": 200,
+  "rodada_1_ordem_2_4_1": [
+    {"threads": 2, "mediana_ms": 4894.4, "minimo_ms": 4891.7, "maximo_ms": 4922.8, "pico_ram_mb": 631.6},
+    {"threads": 4, "mediana_ms": 6210.0, "minimo_ms": 6169.9, "maximo_ms": 6224.2, "pico_ram_mb": 631.8},
+    {"threads": 1, "mediana_ms": 6761.8, "minimo_ms": 6756.3, "maximo_ms": 6764.6, "pico_ram_mb": 631.8}
+  ],
+  "temperatura_antes_c": 34.0,
+  "temperatura_depois_c": 32.6,
+  "get_throttled_antes": "0x0",
+  "get_throttled_depois": "0x0",
+  "conclusao": "2 threads foi o melhor (4,89 s), cerca de 30% mais rápido que o modelo antigo em fp16 (6,9 s) apesar da entrada maior, e cerca de 24 vezes acima do RNF01 (200 ms). RAM de pico 632 MB. Só uma rodada."
+}

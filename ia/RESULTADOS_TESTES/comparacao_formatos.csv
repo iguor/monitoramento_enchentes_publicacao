@@ -1,0 +1,4 @@
+variante,arquivo,tamanho_mb,mediana_ms_pc,iou_Fundo,iou_Vegetação,iou_Margem,iou_Água,delta_agua,concordancia_pct
+original (fp16),unet_iarah_model.tflite,62.1,941.3,0.6072,0.0321,0.2831,0.6819,0.0,100.0
+fp32,unet_fp32.tflite,124.1,659.5,0.6072,0.0321,0.2831,0.6819,0.0,100.0
+int8 dinâmico,unet_int8_dinamico.tflite,31.2,13907.5,0.606,0.0326,0.2835,0.6828,0.0009,99.42

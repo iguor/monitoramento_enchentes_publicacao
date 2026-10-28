@@ -1,0 +1,20 @@
+{
+  "origem": "Valores transcritos da saída do terminal da Raspberry Pi 4 (ia/benchmark.py). O arquivo original runtime/benchmark_int8.json está na Pi.",
+  "data": "2026-10-25",
+  "modelo": "runtime/modelos_otimizados/keras_int8_estatico_float_de_reserva.tflite",
+  "modelo_bytes": 31235576,
+  "origem_do_modelo": "unet_iarah_model.keras do Nathan, quantização int8 estática com 40 imagens de treino para calibração (ia/converter_keras.py)",
+  "entrada": "256x256",
+  "execucoes_por_configuracao": 5,
+  "servicos_parados": true,
+  "requisito_RNF01_ms": 200,
+  "rodada_1_ordem_2_4_1": [
+    {"threads": 2, "mediana_ms": 3556.3, "minimo_ms": 3467.9, "maximo_ms": 3560.6, "pico_ram_mb": 226.8},
+    {"threads": 4, "mediana_ms": 2928.7, "minimo_ms": 2906.8, "maximo_ms": 2935.2, "pico_ram_mb": 228.2},
+    {"threads": 1, "mediana_ms": 5021.9, "minimo_ms": 5015.7, "maximo_ms": 5023.5, "pico_ram_mb": 228.7}
+  ],
+  "get_throttled_antes": "0x0",
+  "get_throttled_depois": "0x0",
+  "iou_validacao_17_imagens": {"agua": 0.6923, "margem": 0.3158, "vegetacao": 0.0357, "fundo": 0.5959, "concordancia_com_keras": 0.9605},
+  "conclusao": "4 threads foi o melhor (2,93 s), 2,4 vezes mais rápido que o fp16 com 2 threads (6,9 s) e com 40% da RAM (228 contra 578 MB). Ainda cerca de 15 vezes acima do RNF01 (200 ms). Só uma rodada; falta repetir em ordem inversa."
+}

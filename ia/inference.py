@@ -11,17 +11,18 @@ from PIL import Image, ImageOps, ImageDraw
 from .calibration import validate
 from segmentation_media import COLORS
 
-MODEL = Path(__file__).with_name('unet_iarah_model.tflite')
+# IARAH_MODEL permite testar outra variante do mesmo modelo sem substituir o arquivo entregue.
+MODEL = Path(os.environ.get('IARAH_MODEL') or Path(__file__).with_name('unet_iarah_model.tflite'))
 PALETTE = np.array(COLORS, dtype=np.uint8)
 
 
 def default_threads():
-    """Threads do TFLite: variável IARAH_THREADS (1 a 16) ou até 4 núcleos disponíveis."""
+    """Threads do TFLite: variável IARAH_THREADS (1 a 16); sem ela, 2 (melhor valor medido na Raspberry Pi 4)."""
     try:
         value = int(os.environ.get('IARAH_THREADS', ''))
     except ValueError:
         value = 0
-    return value if 1 <= value <= 16 else max(1, min(4, os.cpu_count() or 2))
+    return value if 1 <= value <= 16 else max(1, min(2, os.cpu_count() or 2))
 
 
 def png(image):

@@ -1,0 +1,8 @@
+variante,arquivo,tamanho_mb,mediana_ms_pc,iou_Fundo,iou_Vegetação,iou_Margem,iou_Água,delta_agua_vs_keras,concordancia_com_keras_pct
+Keras original (fp32),keras,0.0,757.3,0.5967,0.0356,0.3166,0.7009,0.0,100.0
+TFLite entregue (fp16),unet_iarah_model.tflite,62.1,687.8,0.6072,0.0321,0.2831,0.6819,-0.019,87.25
+fp32,keras_fp32.tflite,124.1,712.6,0.5967,0.0356,0.3166,0.7009,0.0,100.0
+fp16,keras_fp16.tflite,62.1,688.6,0.5967,0.0356,0.3167,0.7009,0.0,99.99
+int8 dinâmico,keras_int8_dinamico.tflite,31.2,14413.4,0.5964,0.0357,0.3173,0.7035,0.0026,99.1
+int8 estático (float de reserva),keras_int8_estatico_float_de_reserva.tflite,31.2,6035.1,0.5959,0.0357,0.3158,0.6923,-0.0085,96.05
+int8 estático (só inteiro),keras_int8_estatico_so_inteiro.tflite,31.2,6915.5,0.5959,0.0357,0.3158,0.6923,-0.0085,96.05

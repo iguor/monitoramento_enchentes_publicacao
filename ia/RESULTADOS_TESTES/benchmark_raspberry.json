@@ -1,0 +1,61 @@
+{
+  "origem": "Valores transcritos da saída do terminal da Raspberry Pi 4 (ia/benchmark.py). Os arquivos runtime/benchmark.json e runtime/benchmark2.json originais estão na Pi.",
+  "data": "2026-10-18",
+  "modelo": "ia/unet_iarah_model.tflite",
+  "modelo_bytes": 62085432,
+  "sha256": "b13da76f…5fc5067 (completo em ia/VERIFICACAO_MODELO.json)",
+  "entrada": "256x256",
+  "execucoes_por_configuracao": 10,
+  "servicos_parados": true,
+  "requisito_RNF01_ms": 200,
+  "rodada_1_ordem_1_2_4": [
+    {
+      "threads": 1,
+      "mediana_ms": 8774.1,
+      "minimo_ms": 8769.5,
+      "maximo_ms": 8784.5,
+      "pico_ram_mb": 576.6
+    },
+    {
+      "threads": 2,
+      "mediana_ms": 6906.1,
+      "minimo_ms": 6783.5,
+      "maximo_ms": 6947.2,
+      "pico_ram_mb": 577.7
+    },
+    {
+      "threads": 4,
+      "mediana_ms": 8658.4,
+      "minimo_ms": 8561.7,
+      "maximo_ms": 8701.9,
+      "pico_ram_mb": 577.9
+    }
+  ],
+  "rodada_2_ordem_4_2_1": [
+    {
+      "threads": 4,
+      "mediana_ms": 9659.5,
+      "minimo_ms": 9239.4,
+      "maximo_ms": 14411.6,
+      "pico_ram_mb": 576.4
+    },
+    {
+      "threads": 2,
+      "mediana_ms": 7425.0,
+      "minimo_ms": 7147.7,
+      "maximo_ms": 13540.5,
+      "pico_ram_mb": 577.9
+    },
+    {
+      "threads": 1,
+      "mediana_ms": 9216.2,
+      "minimo_ms": 9089.0,
+      "maximo_ms": 16489.9,
+      "pico_ram_mb": 577.9
+    }
+  ],
+  "temperatura_antes_c": 35.5,
+  "temperatura_depois_c": 42.3,
+  "get_throttled": "0x0",
+  "conclusao": "2 threads foi o melhor nas duas ordens (6,9 a 7,4 s), cerca de 35 vezes acima do RNF01 (200 ms). Mais threads não ajudam."
+}
