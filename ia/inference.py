@@ -1,6 +1,7 @@
 """Modelo TFLite e estimativa geométrica. Sem captura, rede ou efeitos no painel."""
 import base64
 import hashlib
+import os
 from io import BytesIO
 from pathlib import Path
 import threading
@@ -12,6 +13,15 @@ from segmentation_media import COLORS
 
 MODEL = Path(__file__).with_name('unet_iarah_model.tflite')
 PALETTE = np.array(COLORS, dtype=np.uint8)
+
+
+def default_threads():
+    """Threads do TFLite: variável IARAH_THREADS (1 a 16) ou até 4 núcleos disponíveis."""
+    try:
+        value = int(os.environ.get('IARAH_THREADS', ''))
+    except ValueError:
+        value = 0
+    return value if 1 <= value <= 16 else max(1, min(4, os.cpu_count() or 2))
 
 
 def png(image):
@@ -78,7 +88,7 @@ def estimate(probabilities, calibration):
 
 
 class Segmenter:
-    def __init__(self, model=MODEL):
+    def __init__(self, model=MODEL, num_threads=None):
         try:
             from ai_edge_litert.interpreter import Interpreter
         except ImportError:
@@ -88,7 +98,7 @@ class Segmenter:
                 raise RuntimeError('Instale o runtime de IA conforme docs/INTEGRACAO_IA.md.') from exc
         self.model = Path(model)
         self.sha256 = hashlib.sha256(self.model.read_bytes()).hexdigest()
-        self.interpreter = Interpreter(model_path=str(self.model), num_threads=2)
+        self.interpreter = Interpreter(model_path=str(self.model), num_threads=num_threads or default_threads())
         self.interpreter.allocate_tensors()
         self.input = self.interpreter.get_input_details()[0]
         self.output = self.interpreter.get_output_details()[0]

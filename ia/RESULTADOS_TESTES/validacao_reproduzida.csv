@@ -1,0 +1,9 @@
+condicao,metodo,Fundo,Vegetação,Margem,Água
+baseline,media por imagem (notebook),0.6072,0.0321,0.2831,0.6819
+baseline,agregado nos pixels,0.6311,0.0376,0.2668,0.7223
+chuva simulada,media por imagem (notebook),0.5793,0.0275,0.2305,0.6060
+chuva simulada,agregado nos pixels,0.6035,0.0407,0.2238,0.6492
+noite simulada,media por imagem (notebook),0.5256,0.0000,0.1496,0.5742
+noite simulada,agregado nos pixels,0.5484,0.0000,0.1466,0.6070
+noite + chuva,media por imagem (notebook),0.5088,0.0000,0.0636,0.3949
+noite + chuva,agregado nos pixels,0.5158,0.0000,0.0583,0.4264

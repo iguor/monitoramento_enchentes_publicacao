@@ -3,6 +3,7 @@ __pycache__/
 .streamlit/secrets.toml
 *service-account*.json
 *.pyc
+ia/Masks_RGB_TCC/
 
 # Ambientes, configuraÃ§Ãµes locais e credenciais
 venv/
@@ -28,5 +29,5 @@ htmlcov/
 .DS_Store
 Thumbs.db
 
-# Configuração pessoal do atalho Windows
+# Configuraï¿½ï¿½o pessoal do atalho Windows
 deploy/windows/config.local.json

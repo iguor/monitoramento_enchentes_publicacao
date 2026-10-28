@@ -6,11 +6,15 @@ import uuid
 
 ROOT=Path(__file__).resolve().parents[1]
 EXCLUDED={'.venv','venv','runtime','__pycache__','.git','.pytest_cache'}
+# Imagens e máscaras de treinamento (centenas de MB) ficam só no Windows e no Git.
+DATASET_FOLDERS=('ia/Imagens','ia/Masks_Convert','ia/Masks_RGB','ia/Masks_RGB_TCC')
 
 
 def include(path):
     relative=path.relative_to(ROOT)
     if any(part in EXCLUDED for part in relative.parts):
+        return False
+    if any(relative.as_posix().startswith(folder+'/') for folder in DATASET_FOLDERS):
         return False
     if relative.as_posix() in ('raspberry/config.json','.streamlit/secrets.toml','deploy/windows/config.local.json'):
         return False

@@ -5,7 +5,10 @@ import numpy as np
 from PIL import Image
 
 CLASSES = ('Fundo', 'Vegetação', 'Margem', 'Água')
-COLORS = ((35, 45, 65), (55, 150, 70), (160, 110, 70), (35, 155, 235))
+# Cores conforme o TCC: Fundo preto, Vegetação verde, Margem marrom, Água azul.
+COLORS = ((0, 0, 0), (55, 150, 70), (160, 110, 70), (35, 155, 235))
+# Cor do Fundo usada até 15/10/2026; mantida para ler máscaras já gravadas no Firebase e no SQLite.
+LEGACY_COLORS = {0: (35, 45, 65)}
 
 
 def open_image(content):
@@ -20,8 +23,10 @@ def open_image(content):
 def layers(mask_content):
     mask = np.asarray(open_image(mask_content))
     output = []
-    for name, color in zip(CLASSES, COLORS):
+    for index, (name, color) in enumerate(zip(CLASSES, COLORS)):
         selected = (mask == color).all(axis=-1)
+        if index in LEGACY_COLORS:
+            selected |= (mask == LEGACY_COLORS[index]).all(axis=-1)
         layer = np.zeros_like(mask)
         layer[selected] = color
         output.append((name, Image.fromarray(layer), float(selected.mean()) * 100))

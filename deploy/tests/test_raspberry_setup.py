@@ -61,7 +61,8 @@ class RaspberrySetupTests(unittest.TestCase):
 
     def test_package_preserves_pi_config_and_excludes_private_files(self):
         for name in ('runtime/firebase/service-account.json','ia/.venv/file.py','.streamlit/secrets.toml',
-                     'raspberry/config.json','backend/runtime/received.sqlite3','some-service-account.json'):
+                     'raspberry/config.json','backend/runtime/received.sqlite3','some-service-account.json',
+                     'ia/Imagens/foto.jpg','ia/Masks_Convert/foto.png','ia/Masks_RGB/foto.png','ia/Masks_RGB_TCC/foto.png'):
             self.assertFalse(include(ROOT/name),name)
-        for name in ('ia/unet_iarah_model.tflite','cloud_app.py','raspberry/vision_source.py'):
+        for name in ('ia/unet_iarah_model.tflite','ia/benchmark.py','cloud_app.py','raspberry/vision_source.py'):
             self.assertTrue(include(ROOT/name),name)
