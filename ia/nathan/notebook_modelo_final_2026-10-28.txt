@@ -1,0 +1,422 @@
+import os
+import numpy as np
+import pandas as pd
+import matplotlib.pyplot as plt
+from glob import glob
+from sklearn.model_selection import train_test_split
+import tensorflow as tf
+from tensorflow.keras import layers, models, applications
+from tensorflow.keras.optimizers import Adam
+from tensorflow.keras.callbacks import EarlyStopping, ReduceLROnPlateau, ModelCheckpoint
+from google.colab import drive
+
+# ============================================================
+# CONFIGURAÇÕES E IMPORTAÇÕES
+# ============================================================
+
+drive.mount('/content/drive')
+
+tf.random.set_seed(42)
+np.random.seed(42)
+
+class Config:
+    IMAGE_DIR = '/content/drive/MyDrive/TCC/IARAH_DATASET/IMAGENS'
+    MASK_DIR = '/content/drive/MyDrive/TCC/IARAH_DATASET/MASKS'
+
+    IMG_WIDTH = 384
+    IMG_HEIGHT = 384
+    NUM_CLASSES = 4
+    CLASS_NAMES = ['Fundo', 'Vegetação', 'Margem', 'Água']
+
+    EPOCHS = 100
+    BATCH_SIZE = 4
+    LEARNING_RATE = 0.001
+    VALIDATION_SPLIT = 0.15
+
+    USE_AUGMENTATION = True 
+    USE_FLIP = True
+    USE_BRIGHTNESS = True
+    USE_RAIN_AUGMENTATION = False
+    RAIN_INTENSITY = 0.3
+
+# ============================================================
+# CLASSE IARAH_DATASET
+# ============================================================
+
+class IarahDataset:
+    def __init__(self, config):
+        self.config = config
+        self.img_height = config.IMG_HEIGHT
+        self.img_width = config.IMG_WIDTH
+        self.num_classes = config.NUM_CLASSES
+        self.train_images = []
+        self.val_images = []
+        self.train_masks = []
+        self.val_masks = []
+
+    def _add_rain(self, img, intensity=0.3):
+        img_np = img.numpy().copy()
+        h, w, _ = img_np.shape
+        num_drops = int(intensity * 500)
+        for _ in range(num_drops):
+            x = np.random.randint(0, w)
+            y = np.random.randint(0, h)
+            length = np.random.randint(5, 15)
+            for i in range(length):
+                if y + i < h:
+                    img_np[y + i, x] = [200, 200, 200]
+        img_np = np.clip(img_np, 0, 255)
+        return tf.convert_to_tensor(img_np, dtype=tf.float32)
+
+    def _apply_augmentation(self, img, mask):
+        if not self.config.USE_AUGMENTATION:
+            return img, mask
+        if self.config.USE_FLIP:
+            if tf.random.uniform(()) > 0.5:
+                img = tf.image.flip_left_right(img)
+                mask = tf.image.flip_left_right(mask)
+        if self.config.USE_BRIGHTNESS:
+            img = tf.image.random_brightness(img, max_delta=25.5) 
+        if self.config.USE_RAIN_AUGMENTATION:
+            img = self._add_rain(img, intensity=self.config.RAIN_INTENSITY)
+        
+        img = tf.clip_by_value(img, 0.0, 255.0)
+        return img, mask
+
+    def _load_image_and_mask(self, img_path, mask_path):
+        img = tf.io.read_file(img_path)
+        img = tf.image.decode_image(img, channels=3, expand_animations=False)
+        img = tf.image.resize(img, (self.img_height, self.img_width))
+        img = tf.cast(img, tf.float32)
+
+        mask = tf.io.read_file(mask_path)
+        mask = tf.image.decode_image(mask, channels=1, expand_animations=False)
+        mask = tf.image.resize(mask, (self.img_height, self.img_width), method='nearest')
+        mask = tf.cast(mask, tf.int32)
+        mask = tf.squeeze(mask, axis=-1)
+        mask = tf.one_hot(mask, depth=self.num_classes)
+
+        img, mask = self._apply_augmentation(img, mask)
+        return img, mask
+
+    def _create_dataset(self, image_paths, mask_paths, batch_size):
+        dataset = tf.data.Dataset.from_tensor_slices((image_paths, mask_paths))
+        dataset = dataset.map(self._load_image_and_mask, num_parallel_calls=tf.data.AUTOTUNE)
+        dataset = dataset.shuffle(buffer_size=1000)
+        dataset = dataset.batch(batch_size)
+        dataset = dataset.prefetch(tf.data.AUTOTUNE)
+        return dataset
+
+    def prepare(self):
+        image_paths = sorted(glob(os.path.join(self.config.IMAGE_DIR, '*.png')) + glob(os.path.join(self.config.IMAGE_DIR, '*.jpg')))
+        mask_paths = sorted(glob(os.path.join(self.config.MASK_DIR, '*.png')))
+
+        if len(image_paths) != len(mask_paths):
+            raise ValueError(f"Imagens: {len(image_paths)} | Máscaras: {len(mask_paths)} - não conferem!")
+
+        self.train_images, self.val_images, self.train_masks, self.val_masks = train_test_split(
+            image_paths, mask_paths, test_size=self.config.VALIDATION_SPLIT, random_state=42
+        )
+
+        df_val = pd.DataFrame({'validacao': [os.path.basename(f) for f in self.val_images]})
+        df_val.to_csv('/content/drive/MyDrive/TCC/IARAH_DATASET/lista_validacao_final.csv', index=False)
+
+        train_ds = self._create_dataset(self.train_images, self.train_masks, self.config.BATCH_SIZE)
+        val_ds = self._create_dataset(self.val_images, self.val_masks, self.config.BATCH_SIZE)
+
+        print(f"Treino: {len(self.train_images)} | Validação: {len(self.val_images)}")
+        return train_ds, val_ds
+
+    def get_sample(self, index=0, is_validation=True):
+        if is_validation:
+            img_path = self.val_images[index]
+            mask_path = self.val_masks[index]
+        else:
+            img_path = self.train_images[index]
+            mask_path = self.train_masks[index]
+        return self._load_image_and_mask(img_path, mask_path)
+
+# ============================================================
+# MODELO E LOSS
+# ============================================================
+
+@tf.keras.utils.register_keras_serializable(package='Custom')
+def preprocess_input(x):
+    return applications.resnet50.preprocess_input(x)
+
+def dice_loss(y_true, y_pred):
+    smooth = 1e-7
+    y_true_f = tf.reshape(y_true, [-1, Config.NUM_CLASSES])
+    y_pred_f = tf.reshape(y_pred, [-1, Config.NUM_CLASSES])
+    intersection = tf.reduce_sum(y_true_f * y_pred_f, axis=0)
+    union = tf.reduce_sum(y_true_f * y_true_f, axis=0) + tf.reduce_sum(y_pred_f * y_pred_f, axis=0)
+    return 1.0 - tf.reduce_mean((2. * intersection + smooth) / (union + smooth))
+
+def combinacao_loss(y_true, y_pred):
+    bce = tf.keras.losses.categorical_crossentropy(y_true, y_pred)
+    return tf.reduce_mean(bce) + dice_loss(y_true, y_pred)
+
+class UNet:
+    def __init__(self, input_size=(384, 384, 3), num_classes=4):
+        self.input_size = input_size
+        self.num_classes = num_classes
+        self.model = self._build()
+
+    def _build(self):
+        inputs = layers.Input(self.input_size)
+        x = layers.Lambda(preprocess_input)(inputs)
+
+        base_model = applications.ResNet50(weights='imagenet', include_top=False, input_tensor=x)
+        
+        skip_1 = base_model.get_layer("conv1_relu").output
+        skip_2 = base_model.get_layer("conv2_block3_out").output
+        skip_3 = base_model.get_layer("conv3_block4_out").output
+        skip_4 = base_model.get_layer("conv4_block6_out").output
+        bridge = base_model.get_layer("conv5_block3_out").output
+
+        up_1 = layers.Conv2DTranspose(512, 2, strides=2, padding='same')(bridge)
+        concat_1 = layers.concatenate([up_1, skip_4])
+        conv_1 = layers.Conv2D(512, 3, activation='relu', padding='same')(concat_1)
+        conv_1 = layers.Conv2D(512, 3, activation='relu', padding='same')(conv_1)
+
+        up_2 = layers.Conv2DTranspose(256, 2, strides=2, padding='same')(conv_1)
+        concat_2 = layers.concatenate([up_2, skip_3])
+        conv_2 = layers.Conv2D(256, 3, activation='relu', padding='same')(concat_2)
+        conv_2 = layers.Conv2D(256, 3, activation='relu', padding='same')(conv_2)
+
+        up_3 = layers.Conv2DTranspose(128, 2, strides=2, padding='same')(conv_2)
+        concat_3 = layers.concatenate([up_3, skip_2])
+        conv_3 = layers.Conv2D(128, 3, activation='relu', padding='same')(concat_3)
+        conv_3 = layers.Conv2D(128, 3, activation='relu', padding='same')(conv_3)
+
+        up_4 = layers.Conv2DTranspose(64, 2, strides=2, padding='same')(conv_3)
+        concat_4 = layers.concatenate([up_4, skip_1])
+        conv_4 = layers.Conv2D(64, 3, activation='relu', padding='same')(concat_4)
+        conv_4 = layers.Conv2D(64, 3, activation='relu', padding='same')(conv_4)
+
+        up_5 = layers.Conv2DTranspose(32, 2, strides=2, padding='same')(conv_4)
+        conv_5 = layers.Conv2D(32, 3, activation='relu', padding='same')(up_5)
+        outputs = layers.Conv2D(self.num_classes, 1, activation='softmax')(conv_5)
+
+        return models.Model(inputs=inputs, outputs=outputs)
+
+    def compile(self, learning_rate=0.001):
+        self.model.compile(
+            optimizer=Adam(learning_rate=learning_rate),
+            loss=combinacao_loss, 
+            metrics=['accuracy']
+        )
+
+    def summary(self):
+        self.model.summary()
+
+    def save(self, path):
+        self.model.save(path)
+
+    def load(self, path):
+        self.model = tf.keras.models.load_model(
+            path, 
+            custom_objects={'combinacao_loss': combinacao_loss, 'preprocess_input': preprocess_input}
+        )
+
+# ============================================================
+# TREINADOR
+# ============================================================
+
+class Trainer:
+    def __init__(self, model, train_dataset, val_dataset, class_weights=None):
+        self.model = model
+        self.train_dataset = train_dataset
+        self.val_dataset = val_dataset
+        self.class_weights = class_weights
+        self.history = None
+        self.callbacks = self._create_callbacks()
+
+    def _create_callbacks(self):
+        return [
+            EarlyStopping(monitor='val_loss', patience=15, restore_best_weights=True),
+            ReduceLROnPlateau(monitor='val_loss', factor=0.5, patience=5, min_lr=1e-6),
+            ModelCheckpoint(
+                '/content/drive/MyDrive/TCC/IARAH_DATASET/unet_iarah_resnet_best.keras',
+                monitor='val_loss',
+                save_best_only=True
+            )
+        ]
+
+    def train(self, epochs=100):
+        print("Iniciando treinamento...")
+        self.history = self.model.fit(
+            self.train_dataset,
+            validation_data=self.val_dataset,
+            epochs=epochs,
+            callbacks=self.callbacks,
+            class_weight=self.class_weights
+        )
+        return self.history
+
+    def plot_history(self, save_path=None):
+        if self.history is None:
+            return
+        plt.figure(figsize=(12, 4))
+        plt.subplot(1, 2, 1)
+        plt.plot(self.history.history['loss'], label='Treino')
+        plt.plot(self.history.history['val_loss'], label='Validação')
+        plt.title('Perda')
+        plt.xlabel('Época')
+        plt.legend()
+        plt.subplot(1, 2, 2)
+        plt.plot(self.history.history['accuracy'], label='Treino')
+        plt.plot(self.history.history['val_accuracy'], label='Validação')
+        plt.title('Acurácia')
+        plt.xlabel('Época')
+        plt.legend()
+        plt.tight_layout()
+        if save_path:
+            plt.savefig(save_path)
+        plt.show()
+
+# ============================================================
+# AVALIADOR
+# ============================================================
+
+class Evaluator:
+    def __init__(self, model, num_classes=4, class_names=None):
+        self.model = model
+        self.num_classes = num_classes
+        self.class_names = class_names or ['Fundo', 'Vegetação', 'Margem', 'Água']
+
+    def iou_score(self, y_true, y_pred):
+        ious = []
+        for cls in range(self.num_classes):
+            y_true_cls = y_true == cls
+            y_pred_cls = y_pred == cls
+            intersection = np.sum(y_true_cls & y_pred_cls)
+            union = np.sum(y_true_cls | y_pred_cls)
+            ious.append(intersection / union if union != 0 else float('nan'))
+        return ious
+
+    def evaluate(self, dataset, num_samples=20):
+        print("Calculando IoU...")
+        ious_list = []
+        for images, masks in dataset.take(num_samples):
+            preds = self.model.predict(images, verbose=0)
+            for i in range(len(images)):
+                pred_class = tf.argmax(preds[i], axis=-1).numpy()
+                mask_class = tf.argmax(masks[i], axis=-1).numpy()
+                ious = self.iou_score(mask_class, pred_class)
+                ious_list.append(ious)
+        mean_ious = np.nanmean(ious_list, axis=0)
+        for i, name in enumerate(self.class_names):
+            print(f"  {name}: {mean_ious[i]:.4f}")
+        return mean_ious
+
+    def plot_prediction(self, image, mask_true, save_path=None):
+        input_tensor = image[tf.newaxis, ...]
+        pred = self.model.predict(input_tensor, verbose=0)
+        pred_class = tf.argmax(pred[0], axis=-1).numpy()
+        mask_class = tf.argmax(mask_true, axis=-1).numpy()
+
+        plt.figure(figsize=(15, 5))
+        plt.subplot(1, 3, 1)
+        plt.imshow(image.numpy().astype(np.uint8))
+        plt.title('Imagem')
+        plt.axis('off')
+        plt.subplot(1, 3, 2)
+        plt.imshow(pred_class, cmap='tab10')
+        plt.title('Previsto')
+        plt.axis('off')
+        plt.subplot(1, 3, 3)
+        plt.imshow(mask_class, cmap='tab10')
+        plt.title('Real')
+        plt.axis('off')
+        plt.tight_layout()
+        if save_path:
+            plt.savefig(save_path)
+        plt.show()
+
+# ============================================================
+# EXPORTADOR TFLITE
+# ============================================================
+
+class TFLiteExporter:
+    def __init__(self, model):
+        self.model = model
+        self.tflite_model = None
+
+    def convert(self, quantize_fp16=True, representative_dataset=None):
+        converter = tf.lite.TFLiteConverter.from_keras_model(self.model)
+        converter.optimizations = [tf.lite.Optimize.DEFAULT]
+        if quantize_fp16:
+            converter.target_spec.supported_types = [tf.float16]
+        if representative_dataset is not None:
+            converter.representative_dataset = representative_dataset
+            converter.target_spec.supported_ops = [tf.lite.OpsSet.TFLITE_BUILTINS_INT8]
+            converter.inference_input_type = tf.int8
+            converter.inference_output_type = tf.int8
+        self.tflite_model = converter.convert()
+        return self.tflite_model
+
+    def save(self, path):
+        if self.tflite_model is None:
+            raise ValueError("Execute convert() antes de salvar.")
+        with open(path, 'wb') as f:
+            f.write(self.tflite_model)
+        print(f"TFLite salvo em: {path}")
+
+# ============================================================
+# SCRIPT PRINCIPAL
+# ============================================================
+
+def main():
+    print("=" * 60)
+    print("I.A.R.A.H. - Treinamento ResNet50 (384x384)")
+    print("=" * 60)
+
+    dataset = IarahDataset(config=Config)
+    train_ds, val_ds = dataset.prepare()
+
+    unet = UNet(
+        input_size=(Config.IMG_HEIGHT, Config.IMG_WIDTH, 3),
+        num_classes=Config.NUM_CLASSES
+    )
+    unet.compile(learning_rate=Config.LEARNING_RATE)
+    unet.summary()
+
+    trainer = Trainer(unet.model, train_ds, val_ds)
+    history = trainer.train(epochs=Config.EPOCHS)
+
+    history_df = pd.DataFrame(history.history)
+    history_df.to_csv(
+        '/content/drive/MyDrive/TCC/IARAH_DATASET/history_treino_resnet.csv',
+        index=False
+    )
+    print("History salvo!")
+
+    trainer.plot_history(save_path='/content/drive/MyDrive/TCC/IARAH_DATASET/curvas_treino_resnet.png')
+
+    evaluator = Evaluator(
+        model=unet.model,
+        num_classes=Config.NUM_CLASSES,
+        class_names=Config.CLASS_NAMES
+    )
+    evaluator.evaluate(val_ds, num_samples=20)
+
+    img, mask = dataset.get_sample(index=0, is_validation=True)
+    evaluator.plot_prediction(
+        img, mask,
+        save_path='/content/drive/MyDrive/TCC/IARAH_DATASET/predicao_resnet.png'
+    )
+
+    exporter = TFLiteExporter(unet.model)
+    exporter.convert(quantize_fp16=True)
+    exporter.save('/content/drive/MyDrive/TCC/IARAH_DATASET/unet_iarah_resnet_final.tflite')
+
+    unet.save('/content/drive/MyDrive/TCC/IARAH_DATASET/unet_iarah_resnet_final.keras')
+
+    print("=" * 60)
+    print("Treinamento ResNet50 concluído.")
+    print("=" * 60)
+
+
+if __name__ == "__main__":
+    main()

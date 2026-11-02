@@ -101,3 +101,13 @@ Suíte completa (`deploy/verificar.py`) em 18/10/2026: 71 testes, todos aprovado
   - temperatura 38,5 °C no início e 40,4 °C no fim (máx. 44,8); `get_throttled` 0x0 no início e no fim;
   - 30 de 30 análises enviadas, nenhuma pendente; o Firebase registra `model_name` e `model_sha256` 9f70282ac01183f0 e o dispositivo com `model_error` vazio.
   - A inferência continua cerca de 30 vezes acima do RNF01 (200 ms).
+
+## Reorganização dos entregáveis do Nathan (02/11/2026)
+
+- **`ia/modelo_final_keras/`:** `config.json` e `metadata.json` do `unet_iarah_resnet_final.keras` (Keras 3.13.2, salvo em 25/10/2026), copiados byte a byte de `Downloads\final-keras`, e um `LEIAME.md` com origem, data e SHA-256 de cada arquivo. Os pesos (`model.weights.h5`, 492.128.828 bytes, SHA-256 d244be07…a635f2c075) não cabem no Git (limite de 100 MB) e ficam no Release `modelo-final-2026-10-28`, com o `.tflite` final como segunda cópia.
+- **`ia/nathan/`:** `notebook_modelo_final_2026-10-28.txt` (código de treino do modelo final) e `respostas_nathan_2026-10-28.txt`, copiados byte a byte de `OneDrive\Documentos\Igor` (SHA-256 6f7f04b4… e 79046a8e…).
+- **Proteção dos bytes:** `.gitattributes` com `-text` nas duas pastas, porque o `core.autocrlf` do Windows mudaria os fins de linha e os SHA-256 documentados deixariam de valer. `model.weights.h5` no `.gitignore`. As duas pastas não entram no pacote da Pi (`package_raspberry.py`).
+- **O que as respostas do Nathan mudam na leitura dos resultados (nada foi alterado no código):**
+  - o modelo final foi treinado com as 320 imagens, numa divisão nova de 272/48 (`random_state=42`); parte das 17 imagens antigas entrou no treino, então o IoU 0,8261 medido nelas é otimista;
+  - o IoU do Nathan (Água 0,8382) usa `dataset.take(20)` (lotes de 4) com flip e brilho aleatórios também na validação; para uma avaliação determinística falta o `lista_validacao_final.csv` com as 48 imagens de validação.
+- O dataset não foi incluído: virá do Nathan com um manifesto de SHA-256.

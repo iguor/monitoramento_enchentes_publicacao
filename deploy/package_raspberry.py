@@ -7,7 +7,9 @@ import uuid
 ROOT=Path(__file__).resolve().parents[1]
 EXCLUDED={'.venv','venv','runtime','__pycache__','.git','.pytest_cache'}
 # Imagens e máscaras de treinamento (centenas de MB) ficam só no Windows e no Git.
-DATASET_FOLDERS=('ia/Imagens','ia/Masks_Convert','ia/Masks_RGB','ia/Masks_RGB_TCC')
+DATASET_FOLDERS=('ia/Imagens','ia/Masks_Convert','ia/Masks_RGB','ia/Masks_RGB_TCC',
+                 # Entregáveis do Nathan (Keras e notebook): só referência, não rodam na Pi.
+                 'ia/modelo_final_keras','ia/nathan')
 
 
 def include(path):

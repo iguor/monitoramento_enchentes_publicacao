@@ -32,3 +32,6 @@ Thumbs.db
 
 # Configura��o pessoal do atalho Windows
 deploy/windows/config.local.json
+
+# Pesos do modelo final (492 MB): ficam no Release modelo-final-2026-10-28, nunca no Git
+ia/modelo_final_keras/model.weights.h5

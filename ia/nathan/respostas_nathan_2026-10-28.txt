@@ -1,0 +1,23 @@
+1) Sobre a escala (0 a 255) e o augmentation:
+O modelo final ResNet50 tem que receber de 0 a 255. Aquele negócio de dividir por 255 estraga o ResNet, porque ele tem uma camada interna (preprocess_input) que já faz a normalização esperando os valores originais. Se manda 0 a 1, a matemática quebra e a água some mesmo.
+Sobre a ordem: o brilho e o flip eram aplicados antes de entrar na rede (antes do preprocess_input). A chuva estava desligada no treino (haviam algumas imagens com chuva real), só usamos ela depois para o teste de robustez.
+
+2) Dataset, divisão e as 17 imagens:
+O modelo final (IoU 0,8382) usou as 320 imagens. A divisão foi 85% treino (272) e 15% validação (48), usando random_state=42.
+As 17 imagens antigas não ficaram de fora do treino. Quando a gente juntou tudo na pasta, o script embaralhou as 320 e refez o split do zero. Então, algumas antigas podem ter ido pro treino e algumas novas foram pra validação.
+Coloquei um código no notebook que gera o CSV com os nomes exatos das 48 imagens de validação. 
+
+3) Notebook do modelo final:
+O .keras só tem os pesos mesmo. O código completo do treino (com a ResNet50, a combinacao_loss e o augmentation) tá na msg abaixo.
+
+4) Os IoUs exatos do modelo final:
+Rodei a avaliação em 20 amostras das 48 de validação. Os valores foram:
+
+Fundo: 0,5401
+
+Vegetação: 0,0581
+
+Margem: 0,5592
+
+Água: 0,8382
+Esses são os valores do modelo individual q te mandei.

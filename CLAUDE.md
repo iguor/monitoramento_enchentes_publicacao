@@ -21,7 +21,9 @@ Fase atual (31/10/2026): preparação do teste de campo de 7 dias, conforme o do
 
 - Windows (este repositório): `C:\Users\fabia\Documents\Codex\2026-09-29\contexto-atue-como-um-engenheiro-de\outputs\monitoramento_enchentes_publicacao`; remoto `iguor/monitoramento_enchentes_publicacao`.
 - Raspberry: `/home/igornathan/monitoramento_enchentes`, usuário `igornathan`. Acesso por chave: `ssh igornathan@iarah-pi` (Tailscale) ou pelo IP local.
-- Modelo final do Nathan: `C:\Users\fabia\Downloads\final-keras`.
+- Modelo final do Nathan: `C:\Users\fabia\Downloads\final-keras` (original recebido em 28/10/2026).
+- Entregáveis do Nathan no repositório: `ia/modelo_final_keras/` (`config.json`, `metadata.json` e `LEIAME.md` com os SHA-256) e `ia/nathan/` (notebook do modelo final e respostas dele, de 28/10/2026). As duas pastas são guardadas byte a byte (`.gitattributes`) e não vão no pacote da Pi. O dataset ainda não está aqui: virá com um manifesto de SHA-256.
+- GitHub CLI: `gh` (instalado em 02/11/2026). Release `modelo-final-2026-10-28` com `model.weights.h5` e o `.tflite` final.
 
 ## Ambientes Python (Windows)
 
@@ -52,7 +54,10 @@ Fase atual (31/10/2026): preparação do teste de campo de 7 dias, conforme o do
 
 - Versionado no Git em `ia/unet_iarah_resnet_final.tflite` (82 MB, abaixo do limite de 100 MB do GitHub), junto com o contrato `ia/unet_iarah_resnet_final.json`. O repositório é privado (Igor e Nathan).
 - Outras cópias: original do Nathan em `C:\Users\fabia\Downloads\final-keras`; na Pi, em `ia/unet_iarah_resnet_final.tflite`. Sempre conferido pelo SHA-256 do `.json`.
-- Cópia de segurança: pasta privada no Google Drive (a definir). Não publicar em Release nem tornar o repositório público: o modelo é do Nathan e a licença do dataset ainda não foi conferida.
+- Segunda cópia: anexo do Release `modelo-final-2026-10-28` (repositório privado). Cópia de segurança: pasta privada no Google Drive (a definir). Não tornar o repositório público: o modelo é do Nathan e a licença do dataset ainda não foi conferida.
+- Pesos do `.keras` (`model.weights.h5`, 492 MB, SHA-256 `d244be07…a635f2c075`): só no Release, porque passam do limite de 100 MB do Git. Baixar e conferir:
+  `gh release download modelo-final-2026-10-28 -p model.weights.h5 -D ia\modelo_final_keras`
+  `(Get-FileHash ia\modelo_final_keras\model.weights.h5 -Algorithm SHA256).Hash`. O arquivo está no `.gitignore`. Detalhes em `ia/modelo_final_keras/LEIAME.md`.
 - Conferir no Windows: `(Get-FileHash ia\unet_iarah_resnet_final.tflite -Algorithm SHA256).Hash` deve ser igual ao `sha256` do `.json` (comparação sem diferenciar maiúsculas).
 - Enviar para a Pi: `enviar_raspberry.ps1 -Destino igornathan@iarah-pi -ComModelo` (envia como `.part`, confere o SHA na Pi com `sha256sum -c` e só então renomeia). O pacote comum não leva o modelo final, para não reenviar 82 MB a cada envio.
 - Testes com os modelos reais (pulados no `.venv`): `.venv-otimizar\Scripts\python.exe -m unittest ia.tests.test_modelo_real -v`.
