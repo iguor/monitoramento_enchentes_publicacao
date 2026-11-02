@@ -72,16 +72,18 @@ class PortTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             folder=Path(tmp);(folder/'teste.png').write_bytes(b'input')
             model=Mock();model.analyze.return_value=sample()
-            config=dict(source_mode='auto',input_dir=folder,calibration=DEFAULT,_segmenter=model)
+            # Fase 3: câmera escolhida pelo Model; captura vira JPEG gravado em originals_dir.
+            config=dict(source_mode='auto',input_dir=folder,calibration=DEFAULT,_segmenter=model,
+                        camera_model='046d:0825',capture_size=[1280,720],originals_dir=folder/'originais')
             with patch('vision_source.camera_available',return_value=False):
                 analyze_capture(config,0)
             self.assertEqual(config['_acquisition'],'images')
             camera=Mock()
-            def capture(buffer,**kwargs):buffer.write(b'camera')
-            camera.capture_file.side_effect=capture
-            api=Mock();api.global_camera_info.return_value=[{'id':'CSI'}];api.return_value=camera
-            with patch.dict(sys.modules,{'picamera2':Mock(Picamera2=api)}),patch('vision_source.camera_available',return_value=True),patch('time.sleep'):
-                analyze_capture(config,1)
+            camera.capture_image.return_value=Image.new('RGB',(1280,720),'gray')
+            api=Mock();api.global_camera_info.return_value=[{'Model':'UVC Camera (046d:0825)','Id':'usb','Num':0}];api.return_value=camera
+            with patch.dict(sys.modules,{'picamera2':Mock(Picamera2=api)}),patch('vision_source.camera_available',return_value=True),patch('time.sleep'),patch('vision_source.ntp_synchronized',return_value=None):
+                analyze_capture(config,1,'abc123')
             self.assertEqual(config['_acquisition'],'camera')
-            self.assertEqual(model.analyze.call_args.args[0],b'camera')
+            saved=next((folder/'originais').rglob('abc123.jpg'))
+            self.assertEqual(model.analyze.call_args.args[0],saved.read_bytes())
             camera.close.assert_called_once()

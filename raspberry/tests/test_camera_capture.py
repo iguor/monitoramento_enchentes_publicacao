@@ -1,0 +1,209 @@
+"""Fase 3: webcam USB, original preservado e modo de campo sem imagens de teste.
+Picamera2 e timedatectl são simulados para rodar no Windows."""
+import base64
+from datetime import datetime
+import hashlib
+from io import BytesIO
+from pathlib import Path
+import sys
+import tempfile
+import types
+import unittest
+from unittest.mock import patch
+import numpy as np
+from PIL import Image
+
+import analysis_store
+from heartbeat import Heartbeat
+from ia.calibration import DEFAULT
+from ia.inference import load_image, png, quality
+from main import collect
+from storage import Storage
+import vision_source
+
+REAL_NTP = vision_source.ntp_synchronized
+C270 = {'Model': 'UVC Camera (046d:0825)', 'Id': '/base/scb/pcie@7d500000/pci@0,0/usb@0,0-1.1:1.0-046d:0825', 'Num': 1}
+OTHER = {'Model': 'imx219', 'Id': '/base/soc/i2c0mux/i2c@1/imx219@10', 'Num': 0}
+
+
+def fake_picamera(cameras, opened):
+    class Picamera2:
+        @staticmethod
+        def global_camera_info():
+            return list(cameras)
+
+        def __init__(self, camera_num=0):
+            opened.append(camera_num)
+
+        def create_still_configuration(self, main):
+            self.size = main['size']
+            return main
+
+        def configure(self, _):
+            pass
+
+        def start(self):
+            pass
+
+        def capture_image(self, _='main'):
+            rng = np.random.default_rng(0)
+            pixels = rng.integers(0, 256, (self.size[1], self.size[0], 3), dtype=np.uint8)
+            return Image.fromarray(pixels)
+
+        def close(self):
+            pass
+    return types.SimpleNamespace(Picamera2=Picamera2)
+
+
+class FakeSegmenter:
+    """Mesmo contrato de saída do Segmenter, sem o runtime TFLite."""
+    def __init__(self, fail=False):
+        self.received = []
+        self.fail = fail
+
+    def analyze(self, content, calibration):
+        self.received.append(content)
+        if self.fail:
+            raise ValueError('falha simulada da inferência')
+        image = load_image(content)
+        small = Image.new('RGB', (8, 8))
+        encoded = base64.b64encode(png(small)).decode()
+        analysis = dict(valid=False, reason='Calibração não confirmada; apenas segmentação disponível.',
+                        nivel_cm=None, water_fraction=0.25, model_sha256='0'*64, inference_ms=12.5,
+                        resolution=list(image.size), quality=quality(image))
+        return dict(analysis=analysis, image_base64=encoded, mask_base64=encoded, overlay_base64=encoded)
+
+
+class CameraCaptureTests(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.root = Path(temp.name)
+        self.inputs = self.root / 'input'
+        self.inputs.mkdir()
+        Image.new('RGB', (64, 48), 'blue').save(self.inputs / 'teste_rio.png')
+        self.segmenter = FakeSegmenter()
+        self.config = dict(device_id='pi-teste', scenario='normal', critical_level_cm=270, hysteresis_cm=10,
+                           runtime_dir=self.root / 'runtime', interval_seconds=120, source_mode='camera',
+                           input_dir=self.inputs, calibration=DEFAULT, camera_model='046d:0825',
+                           capture_size=[1280, 720], originals_dir=self.root / 'originais',
+                           analysis_database=self.root / 'analyses.sqlite3', firebase_project_id='iarah-c569a',
+                           _segmenter=self.segmenter)
+        self.store = Storage(self.root / 'medicoes.sqlite3')
+        self.addCleanup(self.store.close)
+        for target in ('time.sleep', 'ntp_synchronized'):
+            patcher = patch.object(vision_source.time, 'sleep') if target == 'time.sleep' else \
+                patch.object(vision_source, 'ntp_synchronized', return_value=True)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+
+    def cameras(self, cameras):
+        self.opened = []
+        patcher = patch.dict(sys.modules, picamera2=fake_picamera(cameras, self.opened))
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def records(self):
+        return analysis_store.records('iarah-c569a', 'pi-teste', self.config['analysis_database'])
+
+    def test_camera_mode_without_camera_creates_nothing(self):
+        self.cameras([OTHER])
+        for attempt in (1, 2, 3):
+            with self.assertRaisesRegex(RuntimeError, 'câmera não encontrada'):
+                collect(self.config, self.store)
+            self.assertEqual(self.config['_camera_failures'], attempt)
+        self.assertEqual(self.records(), [])
+        self.assertEqual(self.segmenter.received, [])  # nenhuma imagem de teste analisada
+        self.assertEqual(self.config['_camera_status'], 'offline')
+        self.assertIn('câmera não encontrada', self.config['_camera_last_error'])
+        self.assertFalse(self.config['originals_dir'].exists())
+        self.assertEqual(self.store.summary()['medicoes'], 0)
+
+    def test_failures_reset_and_go_to_heartbeat(self):
+        self.cameras([])
+        with self.assertRaises(RuntimeError):
+            collect(self.config, self.store)
+        beat = Heartbeat(self.root / 'token.txt')
+        beat.update(self.config, 0)
+        self.assertEqual((beat.snapshot['camera_status'], beat.snapshot['camera_failures']), ('offline', 1))
+        self.assertIn('câmera não encontrada', beat.snapshot['camera_last_error'])
+        self.cameras([C270])
+        collect(self.config, self.store)
+        beat.update(self.config, 0)
+        self.assertEqual((beat.snapshot['camera_failures'], beat.snapshot['camera_last_error']), (0, ''))
+        self.assertEqual(beat.snapshot['camera_status'], 'online na última captura')
+
+    def test_selects_camera_by_model(self):
+        self.cameras([OTHER, C270])
+        collect(self.config, self.store)
+        self.assertEqual(self.opened, [1])
+        self.assertEqual(self.records()[0]['source_name'], 'Webcam USB Logitech C270')
+
+    def test_original_saved_with_matching_sha256(self):
+        self.cameras([C270])
+        collect(self.config, self.store)
+        capture = self.records()[0]['capture']
+        self.assertRegex(capture['original_path'], r'^originais/\d{4}-\d{2}-\d{2}/[0-9a-f]{32}\.jpg$')
+        path = self.config['originals_dir'] / capture['original_path'].split('/', 1)[1]
+        content = path.read_bytes()
+        self.assertEqual(hashlib.sha256(content).hexdigest(), capture['original_sha256'])
+        self.assertEqual(len(content), capture['original_bytes'])
+        self.assertEqual(Image.open(BytesIO(content)).format, 'JPEG')
+        self.assertEqual(Image.open(BytesIO(content)).size, (1280, 720))
+        self.assertEqual(list(path.parent.glob('*.tmp')), [])
+        self.assertEqual(self.segmenter.received, [content])  # inferência sobre os bytes gravados
+        self.assertEqual(path.stem, self.records()[0]['id'])
+
+    def test_new_metadata_present(self):
+        self.cameras([C270])
+        collect(self.config, self.store)
+        record = self.records()[0]
+        capture = record['capture']
+        self.assertEqual(capture['camera_model'], C270['Model'])
+        self.assertEqual(capture['camera_id'], C270['Id'])
+        self.assertTrue(datetime.fromisoformat(capture['captured_at_utc']).utcoffset().total_seconds() == 0)
+        self.assertIs(capture['ntp_synchronized'], True)
+        self.assertEqual(capture['resolution'], [1280, 720])
+        for field in ('capture_ms', 'inference_ms', 'save_ms'):
+            self.assertIsInstance(capture[field], float)
+        self.assertEqual(record['timestamp'], capture['captured_at_utc'])
+        self.assertEqual(record['acquisition'], 'camera')
+        self.assertEqual(record['model_sha256'], '0'*64)
+        self.assertEqual(set(record['quality']) >= {'brightness_mean', 'saturated_pct', 'laplacian_var',
+                                                     'imagem_inadequada', 'motivo'}, True)
+        self.assertNotIn('/home/', str(record))
+
+    def test_auto_mode_labels_test_images(self):
+        self.cameras([OTHER])
+        self.config['source_mode'] = 'auto'
+        collect(self.config, self.store)
+        record = self.records()[0]
+        self.assertEqual(record['source_name'], 'Imagem de teste: teste_rio.png')
+        self.assertEqual(record['acquisition'], 'images')
+        self.assertNotIn('capture', record)
+        self.assertFalse(self.config['originals_dir'].exists())
+
+    def test_analysis_failure_keeps_original(self):
+        self.cameras([C270])
+        self.config['_segmenter'] = FakeSegmenter(fail=True)
+        with self.assertLogs(level='ERROR') as logs, self.assertRaises(ValueError):
+            collect(self.config, self.store)
+        saved = list(self.config['originals_dir'].rglob('*.jpg'))
+        self.assertEqual(len(saved), 1)
+        self.assertIn(saved[0].stem, '\n'.join(logs.output))
+        self.assertEqual(self.records(), [])
+
+    def test_ntp_query_simulated(self):
+        # Função real, com o timedatectl simulado.
+        with patch.object(vision_source.subprocess, 'run',
+                          return_value=types.SimpleNamespace(stdout='yes\n')):
+            self.assertIs(REAL_NTP(), True)
+        with patch.object(vision_source.subprocess, 'run',
+                          return_value=types.SimpleNamespace(stdout='no\n')):
+            self.assertIs(REAL_NTP(), False)
+        with patch.object(vision_source.subprocess, 'run', side_effect=FileNotFoundError):
+            self.assertIsNone(REAL_NTP())
+
+
+if __name__ == '__main__':
+    unittest.main()

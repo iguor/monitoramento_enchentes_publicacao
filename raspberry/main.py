@@ -69,10 +69,10 @@ def collect(config, store):
         content = make_image(level)
     else:
         from vision_source import analyze_capture
-        output = analyze_capture(config, cycle)
+        identifier = uuid.uuid4().hex  # gerado antes: nomeia o original gravado na captura
+        output = analyze_capture(config, cycle, identifier)
         captured_at=config.get('_capture_timestamp',captured_at)
         import analysis_store
-        identifier = uuid.uuid4().hex
         output.update(id=identifier,timestamp=captured_at)
         acquisition=config.get('_acquisition',mode)
         analysis_store.save(output, config.get('firebase_project_id','iarah-c569a'),config['device_id'],

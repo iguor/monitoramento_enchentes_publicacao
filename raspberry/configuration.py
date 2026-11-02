@@ -36,6 +36,15 @@ def load_config(path):
     data['source_mode'] = data.get('source_mode', 'synthetic')
     if data['source_mode'] not in ('synthetic', 'images', 'camera', 'auto'):
         raise ValueError('Fonte inválida')
+    data['camera_model'] = data.get('camera_model', '046d:0825')
+    if not isinstance(data['camera_model'], str) or not data['camera_model'].strip():
+        raise ValueError('camera_model deve ser um texto não vazio')
+    size = data.get('capture_size', [1280, 720])
+    if (not isinstance(size, list) or len(size) != 2
+            or any(isinstance(v, bool) or not isinstance(v, int) or not 16 <= v <= 4096 for v in size)):
+        raise ValueError('capture_size deve ser [largura, altura] em pixels')
+    data['capture_size'] = size
+    data['originals_dir'] = (path.parent / data.get('originals_dir', '../runtime/originais')).resolve()
     data['calibration'] = validate_calibration(data.get('calibration', DEFAULT))
     data['input_dir'] = (path.parent / data.get('input_dir', '../ia/input')).resolve()
     data['analysis_database'] = (path.parent / data.get('analysis_database', '../runtime/analyses.sqlite3')).resolve()

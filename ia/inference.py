@@ -54,6 +54,34 @@ def resize_input(image):
     return np.asarray(resized[None]/255, dtype=np.float32)
 
 
+# Limites PROVISÓRIOS, só para registro: os definitivos virão das capturas reais de campo.
+QUALITY_LIMITS = dict(min_brightness=40, max_brightness=220, max_saturated_pct=5.0, min_laplacian_var=50.0)
+
+
+def quality(image, limits=QUALITY_LIMITS):
+    """Brilho médio, % saturado e nitidez (variância do laplaciano) na resolução cheia. Não bloqueia a análise."""
+    gray = np.asarray(image.convert('L'), dtype=np.float32)
+    brightness = float(gray.mean())
+    saturated = float((gray >= 250).mean()*100)
+    if min(gray.shape) >= 3:
+        laplacian = (gray[:-2, 1:-1] + gray[2:, 1:-1] + gray[1:-1, :-2] + gray[1:-1, 2:] - 4*gray[1:-1, 1:-1])
+        sharpness = float(laplacian.var())
+    else:
+        sharpness = 0.0
+    reasons = []
+    if brightness < limits['min_brightness']:
+        reasons.append('escura')
+    if brightness > limits['max_brightness']:
+        reasons.append('clara demais')
+    if saturated > limits['max_saturated_pct']:
+        reasons.append('saturada')
+    if sharpness < limits['min_laplacian_var']:
+        reasons.append('desfocada ou sem textura')
+    return dict(brightness_mean=round(brightness, 2), saturated_pct=round(saturated, 3),
+                laplacian_var=round(sharpness, 2), imagem_inadequada=bool(reasons),
+                motivo=', '.join(reasons), limits='provisorios')
+
+
 def estimate(probabilities, calibration):
     config = validate(calibration)
     if probabilities.shape != (256, 256, 4) or not np.isfinite(probabilities).all():
@@ -117,7 +145,9 @@ class Segmenter:
             probs = self.interpreter.get_tensor(self.output['index'])[0]
             elapsed = (time.perf_counter()-start)*1000
         labels, result = estimate(probs, calibration)
-        result.update(model_sha256=self.sha256, inference_ms=round(elapsed, 2))
+        # Resolução e qualidade medidas na imagem cheia, antes da miniatura abaixo.
+        result.update(model_sha256=self.sha256, inference_ms=round(elapsed, 2),
+                      resolution=list(image.size), quality=quality(image))
         preview = Image.fromarray(np.uint8(np.clip(tensor[0]*255, 0, 255)))
         mask = Image.fromarray(PALETTE[labels])
         overlay = Image.blend(preview, mask, .4)

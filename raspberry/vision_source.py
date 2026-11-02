@@ -1,25 +1,112 @@
-"""Aquisição sem interface gráfica: arquivos locais ou Picamera2 opcional."""
+"""Aquisição sem interface gráfica: arquivos locais ou webcam USB via Picamera2."""
 from io import BytesIO
 from datetime import datetime,timezone
+import hashlib
+import logging
+from pathlib import Path
+import subprocess
+import time
 from ia.inference import Segmenter
 
+# Nomes legíveis das câmeras conhecidas; outras usam o 'Model' informado pelo Picamera2.
+KNOWN_CAMERAS = {'046d:0825': 'Webcam USB Logitech C270'}
+JPEG_QUALITY = 95
 
-def camera_available():
+
+def camera_name(model):
+    for key, name in KNOWN_CAMERAS.items():
+        if key in model:
+            return name
+    return model
+
+
+def find_camera(model):
+    """Devolve (índice, info) da primeira câmera cujo 'Model' contém o texto pedido."""
+    from picamera2 import Picamera2
+    for position, info in enumerate(Picamera2.global_camera_info()):
+        if model in str(info.get('Model', '')):
+            return info.get('Num', position), info
+    return None, None
+
+
+def camera_available(config=None):
     try:
-        from picamera2 import Picamera2
-        return bool(Picamera2.global_camera_info())
+        return find_camera((config or {}).get('camera_model', '046d:0825'))[1] is not None
     except (ImportError, RuntimeError, OSError):
         return False
 
 
-def analyze_capture(config, cycle):
+def ntp_synchronized():
+    """True/False conforme o timedatectl; None se não for possível consultar."""
+    try:
+        output = subprocess.run(['timedatectl', 'show', '-p', 'NTPSynchronized', '--value'],
+                                capture_output=True, text=True, timeout=2, check=True).stdout.strip()
+    except (OSError, subprocess.SubprocessError):
+        return None
+    return {'yes': True, 'no': False}.get(output)
+
+
+def save_original(content, folder, identifier, moment):
+    """Grava o original de forma atômica; devolve o caminho relativo a partir de 'originais'."""
+    day = moment.strftime('%Y-%m-%d')
+    target = Path(folder) / day / f'{identifier}.jpg'
+    target.parent.mkdir(parents=True, exist_ok=True)
+    temporary = target.with_suffix('.jpg.tmp')
+    with open(temporary, 'wb') as handle:
+        handle.write(content)
+        handle.flush()
+    temporary.replace(target)
+    return f'originais/{day}/{identifier}.jpg'
+
+
+def capture_camera(config, identifier):
+    """Captura um quadro, grava o original e devolve (bytes JPEG, metadados da captura)."""
+    camera = None
+    try:
+        from picamera2 import Picamera2
+        index, info = find_camera(config['camera_model'])
+        if info is None:
+            raise RuntimeError(f"câmera não encontrada (camera_model={config['camera_model']})")
+        camera = Picamera2(index)
+        size = tuple(config['capture_size'])
+        camera.configure(camera.create_still_configuration(main={'size': size, 'format': 'RGB888'}))
+        camera.start()
+        time.sleep(2)  # estabilização da exposição automática
+        start = time.perf_counter()
+        frame = camera.capture_image('main')
+        moment = datetime.now(timezone.utc)
+        capture_ms = (time.perf_counter()-start)*1000
+    except (ImportError, RuntimeError, OSError) as exc:
+        raise RuntimeError('Captura da câmera indisponível: ' + str(exc)) from exc
+    finally:
+        if camera is not None:
+            camera.close()
+    start = time.perf_counter()
+    buffer = BytesIO()
+    # 4:4:4 evita perder resolução de cor (vermelho/azul) na compressão.
+    frame.convert('RGB').save(buffer, format='JPEG', quality=JPEG_QUALITY, subsampling=0)
+    content = buffer.getvalue()
+    relative = save_original(content, config['originals_dir'], identifier, moment)
+    save_ms = (time.perf_counter()-start)*1000
+    model = str(info.get('Model', ''))
+    metadata = dict(camera_model=model, camera_id=str(info.get('Id', '')), camera_name=camera_name(model),
+                    captured_at_utc=moment.isoformat(), ntp_synchronized=ntp_synchronized(),
+                    resolution=list(frame.size), original_path=relative,
+                    original_sha256=hashlib.sha256(content).hexdigest(), original_bytes=len(content),
+                    original_format='JPEG', jpeg_quality=JPEG_QUALITY,
+                    capture_ms=round(capture_ms, 2), save_ms=round(save_ms, 2))
+    return content, metadata
+
+
+def analyze_capture(config, cycle, identifier=None):
     if '_segmenter' not in config:
         config['_segmenter'] = Segmenter()
     mode = config['source_mode']
     if mode == 'auto':
-        mode = 'camera' if camera_available() else 'images'
+        mode = 'camera' if camera_available(config) else 'images'
     config['_acquisition'] = mode
     config.pop('_capture_timestamp',None)
+    capture = None
     if mode == 'images':
         paths = sorted(p for p in config['input_dir'].iterdir() if p.suffix.lower() in ('.png', '.jpg', '.jpeg'))
         if not paths:
@@ -27,29 +114,30 @@ def analyze_capture(config, cycle):
         index = config.get('_file_index', cycle)
         config['_file_index'] = index+1
         content = paths[index % len(paths)].read_bytes()
-        config['_source_name'] = paths[index % len(paths)].name
+        config['_source_name'] = 'Imagem de teste: ' + paths[index % len(paths)].name
         config['_camera_status'] = 'não detectada; reprodução de testes' if config['source_mode'] == 'auto' else 'não utilizada (arquivos)'
     else:
-        camera = None
+        # Modo câmera: nunca recorre às imagens de teste.
         try:
-            from picamera2 import Picamera2
-            if not Picamera2.global_camera_info():
-                raise RuntimeError('Nenhuma câmera CSI detectada')
-            camera = Picamera2()
-            camera.configure(camera.create_still_configuration(main={'size': (1280, 720), 'format': 'RGB888'}))
-            camera.start()
-            import time
-            time.sleep(2)
-            buffer = BytesIO()
-            camera.capture_file(buffer, format='png')
-            config['_capture_timestamp']=datetime.now(timezone.utc).isoformat()
-            content = buffer.getvalue()
-            config['_camera_status'] = 'online na última captura'
-            config['_source_name'] = 'Câmera Raspberry Pi'
-        except (ImportError, RuntimeError, OSError) as exc:
+            content, capture = capture_camera(config, identifier)
+        except RuntimeError as exc:
+            config['_camera_failures'] = config.get('_camera_failures', 0) + 1
             config['_camera_status'] = 'offline'
-            raise RuntimeError('Captura CSI indisponível: ' + str(exc)) from exc
-        finally:
-            if camera is not None:
-                camera.close()
-    return config['_segmenter'].analyze(content, config['calibration'])
+            config['_camera_last_error'] = str(exc)[:300]
+            logging.error('Falha da câmera (%s seguida(s)); nenhuma análise criada: %s', config['_camera_failures'], exc)
+            raise
+        config['_camera_failures'] = 0
+        config['_camera_last_error'] = ''
+        config['_camera_status'] = 'online na última captura'
+        config['_capture_timestamp'] = capture['captured_at_utc']
+        config['_source_name'] = capture['camera_name']
+    try:
+        output = config['_segmenter'].analyze(content, config['calibration'])
+    except Exception as exc:
+        if capture:
+            logging.error('Análise %s falhou; original mantido em %s: %s', identifier, capture['original_path'], exc)
+        raise
+    if capture:
+        capture['inference_ms'] = output['analysis'].get('inference_ms')
+        output['capture'] = capture
+    return output

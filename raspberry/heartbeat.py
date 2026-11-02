@@ -36,7 +36,9 @@ class Heartbeat:
             self.snapshot.update(source_mode=config.get('source_mode', 'synthetic'),
                                  calibration=config.get('calibration'),
                                  last_success=config.get('_last_success'), last_error=config.get('_last_error', ''),
-                                 camera_status=config.get('_camera_status', 'não utilizada'))
+                                 camera_status=config.get('_camera_status', 'não utilizada'),
+                                 camera_failures=config.get('_camera_failures', 0),
+                                 camera_last_error=config.get('_camera_last_error', ''))
             self.snapshot.update(last_analysis=config.get('_last_analysis'),analysis_pending=config.get('_analysis_pending',0))
             try:
                 disk = shutil.disk_usage(config['runtime_dir'])

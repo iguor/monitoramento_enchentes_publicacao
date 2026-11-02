@@ -40,6 +40,12 @@ def save(result, project, device, source_name, database=DATABASE, processing_sit
                   water_fraction=details['water_fraction'],inference_ms=details['inference_ms'],
                   model_sha256=details['model_sha256'],calibrated=bool(details['valid']),
                   reason=details['reason'],images_location='panel_local')
+    # Só texto: o arquivo original fica na Pi; o caminho é relativo (originais/AAAA-MM-DD/<id>.jpg).
+    for field in ('resolution', 'quality'):
+        if details.get(field) is not None:
+            metadata[field]=details[field]
+    if result.get('capture'):
+        metadata['capture']=result['capture']
     # Nível só pertence ao contrato de medição; a análise de segmentação não o inventa.
     with connection(database) as db:
         db.execute('INSERT OR IGNORE INTO analyses (project_id,device_id,id,metadata,result) VALUES (?,?,?,?,?)',
