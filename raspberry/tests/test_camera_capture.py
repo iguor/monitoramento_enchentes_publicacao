@@ -193,6 +193,29 @@ class CameraCaptureTests(unittest.TestCase):
         self.assertIn(saved[0].stem, '\n'.join(logs.output))
         self.assertEqual(self.records(), [])
 
+    def test_discards_unstable_first_frame(self):
+        # 1º quadro escuro (antes do ajuste automático), depois estável: guarda um quadro estável.
+        frames = [Image.new('RGB', (64, 36), (v, v, v)) for v in (110, 135, 136, 136)]
+        camera = types.SimpleNamespace(capture_image=lambda _='main': frames.pop(0))
+        frame, info = vision_source.stable_frame(camera)
+        self.assertEqual(frame.getpixel((0, 0)), (136, 136, 136))
+        self.assertEqual((info['frames_discarded'], info['stabilized']), (2, True))
+        self.assertEqual(info['frame_brightness'], [110.0, 135.0, 136.0])
+
+    def test_unstable_scene_is_flagged_not_blocked(self):
+        values = iter([20, 120] * 5)
+        camera = types.SimpleNamespace(capture_image=lambda _='main': Image.new('RGB', (64, 36), (next(values),)*3))
+        frame, info = vision_source.stable_frame(camera)
+        self.assertIsNotNone(frame)
+        self.assertEqual((info['stabilized'], info['frames_discarded']), (False, 9))
+
+    def test_stabilization_in_metadata(self):
+        self.cameras([C270])
+        collect(self.config, self.store)
+        capture = self.records()[0]['capture']
+        self.assertIs(capture['stabilized'], True)
+        self.assertEqual(capture['frames_discarded'], 2)
+
     def test_ntp_query_simulated(self):
         # Função real, com o timedatectl simulado.
         with patch.object(vision_source.subprocess, 'run',

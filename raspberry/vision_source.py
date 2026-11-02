@@ -59,6 +59,29 @@ def save_original(content, folder, identifier, moment):
     return f'originais/{day}/{identifier}.jpg'
 
 
+def frame_brightness(frame):
+    from PIL import ImageStat
+    return float(ImageStat.Stat(frame.reduce(8).convert('L')).mean[0])
+
+
+def stable_frame(camera, minimum=3, maximum=10, tolerance=0.03):
+    """Lê quadros seguidos e devolve o primeiro estável.
+
+    O 1º quadro da C270 após o start sai antes do ajuste de exposição e balanço de branco
+    (mais escuro e esverdeado) e pode ficar retido no buffer; por isso descarta pelo menos
+    minimum-1 quadros e aceita quando o brilho varia até 'tolerance' em relação ao anterior."""
+    levels = []
+    frame = None
+    for _ in range(maximum):
+        frame = camera.capture_image('main')
+        levels.append(frame_brightness(frame))
+        if len(levels) >= minimum and abs(levels[-1]-levels[-2]) <= tolerance*max(levels[-2], 1):
+            return frame, dict(frames_discarded=len(levels)-1, stabilized=True,
+                               frame_brightness=[round(v, 1) for v in levels])
+    return frame, dict(frames_discarded=len(levels)-1, stabilized=False,
+                       frame_brightness=[round(v, 1) for v in levels])
+
+
 def capture_camera(config, identifier):
     """Captura um quadro, grava o original e devolve (bytes JPEG, metadados da captura)."""
     camera = None
@@ -73,7 +96,7 @@ def capture_camera(config, identifier):
         camera.start()
         time.sleep(2)  # estabilização da exposição automática
         start = time.perf_counter()
-        frame = camera.capture_image('main')
+        frame, stabilization = stable_frame(camera)
         moment = datetime.now(timezone.utc)
         capture_ms = (time.perf_counter()-start)*1000
     except (ImportError, RuntimeError, OSError) as exc:
@@ -94,7 +117,10 @@ def capture_camera(config, identifier):
                     resolution=list(frame.size), original_path=relative,
                     original_sha256=hashlib.sha256(content).hexdigest(), original_bytes=len(content),
                     original_format='JPEG', jpeg_quality=JPEG_QUALITY,
-                    capture_ms=round(capture_ms, 2), save_ms=round(save_ms, 2))
+                    capture_ms=round(capture_ms, 2), save_ms=round(save_ms, 2), **stabilization)
+    if not stabilization['stabilized']:
+        logging.warning('Quadro não estabilizou em %s leituras; brilhos %s', len(stabilization['frame_brightness']),
+                        stabilization['frame_brightness'])
     return content, metadata
 
 

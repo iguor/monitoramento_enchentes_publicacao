@@ -8,7 +8,7 @@ Partes:
      tempo do ciclo, tempo da captura, bytes do original e qualidade.
   2. Aquecimento: uma sessão aberta, quadros em 0; 0,25; 0,5; 1; 2; 3 e 5 s (brilho).
   3. 5 capturas em 1280x960 para comparar o campo de visão com 1280x720.
-  4. (--cores) pede para mostrar um objeto vermelho e depois um azul; mede a média RGB do centro.
+  4. (--cores) contagem regressiva de 15 s para o objeto vermelho e depois o azul; média RGB do centro.
 Tudo vai para runtime/ensaio_camera/<data-hora>/ (imagens + resumo.json).
 """
 import argparse
@@ -51,7 +51,7 @@ def capture_series(config, folder, count, size, prefix):
         rows.append(meta)
         print(f"{prefix}{number:03d} | ciclo {cycle_ms:7.0f} ms | captura {meta['capture_ms']:6.0f} ms | "
               f"{meta['original_bytes']/1024:6.0f} KB | brilho {meta['quality']['brightness_mean']:6.1f} | "
-              f"{meta['quality']['motivo'] or 'ok'}", flush=True)
+              f"descartados {meta.get('frames_discarded')} | {meta['quality']['motivo'] or 'ok'}", flush=True)
     return rows
 
 
@@ -87,6 +87,8 @@ def summary(rows):
                 original_kb=stats([r['original_bytes']/1024 for r in rows]), brilho=stats(brightness),
                 brilho_primeira=brightness[0], brilho_seguintes=stats(brightness[1:]) if len(rows) > 1 else None,
                 inadequadas=sum(r['quality']['imagem_inadequada'] for r in rows),
+                estabilizadas=sum(bool(r.get('stabilized')) for r in rows),
+                quadros_descartados=stats([r.get('frames_discarded', 0) for r in rows]),
                 projecao_7_dias_gb=round(statistics.mean([r['original_bytes'] for r in rows])*720*7/1e9, 2),
                 ntp=[r['ntp_synchronized'] for r in rows[:1]], resolucao=rows[0]['resolution'],
                 camera=dict(model=rows[0]['camera_model'], id=rows[0]['camera_id']))
@@ -96,7 +98,8 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument('--config', type=Path, default=ROOT/'raspberry/config.json')
     parser.add_argument('--capturas', type=int, default=50)
-    parser.add_argument('--cores', action='store_true', help='Pausa para o objeto vermelho e o azul')
+    parser.add_argument('--cores', action='store_true', help='Contagem regressiva para o objeto vermelho e o azul')
+    parser.add_argument('--pausa-cores', type=int, default=15, help='Segundos para posicionar cada objeto')
     args = parser.parse_args()
     config = load_config(args.config)
     folder = ROOT/'runtime/ensaio_camera'/datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%SZ')
@@ -113,7 +116,11 @@ def main():
     report['serie_1280x960'] = summary(rows960)
     if args.cores:
         for color in ('vermelho', 'azul'):
-            input(f'Segure o objeto {color} no CENTRO da imagem e tecle Enter... ')
+            print(f'>>> COR: posicione o objeto {color.upper()} no CENTRO da imagem; captura em {args.pausa_cores} s', flush=True)
+            for remaining in range(args.pausa_cores, 0, -1):
+                if remaining <= 5 or remaining % 5 == 0:
+                    print(f'    {color}: {remaining} s', flush=True)
+                time.sleep(1)
             rows = capture_series(config, folder/f'cor_{color}', 1, (1280, 720), color[:3])
             path = folder/f'cor_{color}'/rows[0]['original_path'].split('/', 1)[1]
             report[f'cor_{color}'] = dict(rgb_centro=center_rgb(path), arquivo=str(path.relative_to(ROOT)))
