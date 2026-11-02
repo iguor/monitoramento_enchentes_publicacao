@@ -1,0 +1,51 @@
+# CLAUDE.md — IARAH (monitoramento de enchentes)
+
+Contexto para o Claude Code neste repositório. Não há segredos aqui: credenciais ficam em `runtime/` (ignorada pelo Git) e nunca vão para código, logs, commits ou chat.
+
+## Projeto
+
+TCC "Sistema de Monitoramento de Enchentes com Visão Computacional e IoT" (UNIP, Ciência da Computação). Igor: painel, Firebase e Raspberry. Nathan: modelo de IA e dataset. Orientador: Prof. Marco Gomes. Idioma: português do Brasil em tudo.
+
+Fase atual (31/10/2026): preparação do teste de campo de 7 dias, conforme o documento "IARAH — Plano de preparação para o teste de campo de 7 dias". Fase 0 (diagnóstico) concluída; Fase 1 (acesso remoto) em andamento.
+
+## Regras
+
+1. Seguir o TC1 (`07_09_CC_2026_1`): U-Net em TensorFlow Lite na Raspberry Pi 4, Firebase (Authentication + Realtime Database) e painel Streamlit.
+2. Não alterar a documentação do TCC (TC1, TC2 `07_09_CC_2026_2`, Parte IA) sem pedido do Igor.
+3. Registrar toda mudança na IA em `ia/ALTERACOES_2026-10-16.md` (exigência do Nathan).
+4. Pedir aprovação do Igor antes de: apagar arquivos, reiniciar serviços, instalar pacotes, mexer em credenciais, habilitar serviço pago, mudar rede ou SSH da Pi.
+5. Separar sempre: requisito, declaração dos autores, evidência no código, resultado reproduzido e pendência.
+6. Não declarar "atende ao TC1" nem "100% funcional" sem o teste correspondente.
+
+## Caminhos
+
+- Windows (este repositório): `C:\Users\fabia\Documents\Codex\2026-09-29\contexto-atue-como-um-engenheiro-de\outputs\monitoramento_enchentes_publicacao`; remoto `iguor/monitoramento_enchentes_publicacao`.
+- Raspberry: `/home/igornathan/monitoramento_enchentes`, usuário `igornathan`. Acesso por chave: `ssh igornathan@iarah-pi` (Tailscale) ou pelo IP local.
+- Modelo final do Nathan: `C:\Users\fabia\Downloads\final-keras`.
+
+## Ambientes Python (Windows)
+
+- `.venv`: painel e testes. Suítes: `.venv\Scripts\python.exe deploy\verificar.py` (74 testes).
+- `.venv-otimizar`: TensorFlow 2.20, Keras 3.15, `ai_edge_litert`. Scripts de IA: `ia\validar_modelo.py`, `ia\converter_keras.py`, `ia\avaliar_modelo_final.py`.
+- `ia\.venv`: Python 3.12 (histórico).
+- O Python do sistema não tem as bibliotecas do projeto.
+
+## Raspberry Pi
+
+- Debian 13 (trixie), aarch64, Python 3.13.5, ambiente `.venv` do projeto.
+- Serviços (habilitados no boot): `enchentes-api`, `enchentes-coletor`, `enchentes-firebase`, `enchentes-painel`. Consultar sem reiniciar: `systemctl is-active <serviço>` e `journalctl -u <serviço> -n 30 --no-pager`.
+- Câmera: Logitech C270 USB (`046d:0825`), lida pelo Picamera2 via libcamera (`uvcvideo`). Caminho V4L2 estável: `/dev/v4l/by-id/usb-046d_0825_7072A3F0-video-index0`.
+- Configuração local: `raspberry/config.json` (hoje `source_mode: auto`, `device_id: pi-001`).
+- Campo (decidido em 31/10/2026): `source_mode: camera` e `device_id: pi-campo-01`, trocados no dia 0 também em `runtime/raspberry.env` e no segredo `MONITORAMENTO_DEVICE_ID` do Streamlit Cloud. Os dados de `pi-001` ficam como histórico de laboratório; nada é apagado.
+- Envio do pacote: `powershell -ExecutionPolicy Bypass -File .\deploy\windows\enviar_raspberry.ps1 -Destino igornathan@<host>`.
+- Benchmark: parar os quatro serviços, rodar `.venv/bin/python ia/benchmark.py --modelo <arquivo> --threads 2 4 1` e religar os serviços.
+
+## Modelos (contratos de entrada diferentes)
+
+- Antigo, em uso: `ia/unet_iarah_model.tflite`, 256×256, entrada imagem/255, SHA-256 `b13da76f…f7fc5067`.
+- Final (Nathan, U-Net com codificador ResNet50): `unet_iarah_resnet_final.tflite`, 384×384, entrada de 0 a 255, `preprocess_input` já embutido no modelo; nunca aplicar de novo. SHA-256 `9f70282a…88be4f`. Ainda não integrado ao pipeline.
+- Calibração e painel trabalham no plano 256×256.
+
+## Firebase
+
+Projeto `iarah-c569a`, plano Spark (sem faturamento), sem Cloud Storage. Regras do Realtime Database fechadas a acesso direto (`deploy/firebase/database.rules.json`).
