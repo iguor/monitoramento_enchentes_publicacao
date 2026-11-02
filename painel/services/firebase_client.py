@@ -50,6 +50,39 @@ class FirebaseClient:
         except Exception:
             raise ConnectionError('Não foi possível consultar as análises Firebase') from None
 
+    GALLERY_PAGE = 24
+
+    def gallery_page(self, start_ms, end_ms, before_ms=None, size=GALLERY_PAGE):
+        """Uma página da Galeria, da mais nova para a mais antiga, sem baixar o período inteiro.
+
+        Consulta galeria/{device} por timestamp_ms entre start_ms e min(end_ms, before_ms-1), com
+        limitToLast(size+1): o item extra só indica se há página seguinte e é descartado."""
+        upper = end_ms if before_ms is None else min(end_ms, before_ms-1)
+        if upper < start_ms:
+            return dict(items=[], next_before=None)
+        try:
+            rows = (self._reference('galeria/'+self.device).order_by_child('timestamp_ms')
+                    .start_at(start_ms).end_at(upper).limit_to_last(size+1).get()) or {}
+        except PermissionError:
+            raise
+        except Exception:
+            raise ConnectionError('Não foi possível consultar a Galeria no Firebase') from None
+        items = sorted((dict(row, id=key) for key, row in rows.items()), key=lambda r: (r['timestamp_ms'], r['id']), reverse=True)
+        more = len(items) > size
+        items = items[:size]
+        return dict(items=items, next_before=items[-1]['timestamp_ms'] if more and items else None)
+
+    def gallery_count(self, start_ms, end_ms):
+        """Total de capturas no período pelo índice leve galeria_tempos (só o horário de cada id)."""
+        try:
+            rows = (self._reference('galeria_tempos/'+self.device).order_by_value()
+                    .start_at(start_ms).end_at(end_ms).get()) or {}
+        except PermissionError:
+            raise
+        except Exception:
+            raise ConnectionError('Não foi possível contar as imagens da Galeria') from None
+        return len(rows)
+
     def analysis_image(self, name, kind='image_base64'):
         identifier(name)
         if kind not in ('image_base64','mask_base64','overlay_base64'):

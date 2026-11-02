@@ -11,6 +11,16 @@
       "$device": {
         ".indexOn": ["timestamp_ms"]
       }
+    },
+    "galeria": {
+      "$device": {
+        ".indexOn": ["timestamp_ms"]
+      }
+    },
+    "galeria_tempos": {
+      "$device": {
+        ".indexOn": [".value"]
+      }
     }
   }
 }

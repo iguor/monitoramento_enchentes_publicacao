@@ -35,7 +35,7 @@ class AppTests(unittest.TestCase):
         login(app,password="wrong")
         self.assertEqual(app.error[0].value,"Acesso não permitido")
         login(app)
-        self.assertEqual(len(app.sidebar.radio[0].options),7)
+        self.assertEqual(len(app.sidebar.radio[0].options),8)
         for page in app.sidebar.radio[0].options:
             app.sidebar.radio[0].set_value(page).run()
             self.assertFalse(app.exception,page)
@@ -45,7 +45,7 @@ class AppTests(unittest.TestCase):
 
     def test_visitor(self):
         app=login(self.new(),"visitante@demo.com","Visita@12345")
-        self.assertEqual(len(app.sidebar.radio[0].options),4)
+        self.assertEqual(len(app.sidebar.radio[0].options),5)
         for page in app.sidebar.radio[0].options:
             app.sidebar.radio[0].set_value(page).run()
             self.assertFalse(app.exception)

@@ -73,7 +73,7 @@ class FirebaseAuthTests(unittest.TestCase):
             self.assertFalse(app.exception)
             self.assertEqual(len(app.sidebar.selectbox),0)
             self.assertEqual(app.session_state['data_source'],'Firebase')
-            self.assertEqual(len(app.sidebar.radio[0].options),4)
+            self.assertEqual(len(app.sidebar.radio[0].options),5)
             client.readings.assert_called()
             local.assert_not_called()
 

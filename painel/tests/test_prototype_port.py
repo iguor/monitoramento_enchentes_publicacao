@@ -38,7 +38,7 @@ class PrototypePortTests(unittest.TestCase):
             app.text_input[0].set_value('prototipo@iarah.local');app.text_input[1].set_value('Iarah@2026')
             app.button[0].click().run()
             self.assertFalse(app.exception)
-            self.assertEqual(len(app.sidebar.radio[0].options),7)
+            self.assertEqual(len(app.sidebar.radio[0].options),8)
             # A Home atual mostra as máscaras por classe somente após ativar este seletor.
             app.toggle(key='home_layers').set_value(True).run()
             self.assertFalse(app.exception)
@@ -116,7 +116,7 @@ class PrototypePortTests(unittest.TestCase):
                 app.button[0].click().run()
                 self.assertFalse(app.exception)
                 self.assertEqual(app.session_state['role'],'ADM')
-                self.assertEqual(len(app.sidebar.radio[0].options),7)
+                self.assertEqual(len(app.sidebar.radio[0].options),8)
                 app.sidebar.radio[0].set_value('Configuração').run()
                 self.assertFalse(app.exception)
                 self.assertTrue(any(button.label=='Salvar no coletor' for button in app.button))

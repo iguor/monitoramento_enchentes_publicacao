@@ -102,7 +102,9 @@ def main():
         clear_session()
         st.rerun()
     st.session_state.user,st.session_state.role=user,user["role"]
-    allowed=list(VIEWS)+["Análise IA"] if user["role"]=="ADM" else list(VIEWS)[:4]
+    # Listas explícitas por papel: a Galeria é visível para ADM e visitante.
+    visitor=["Home","Dashboard","Galeria","Informações do Dispositivo","Logs"]
+    allowed=visitor+["Configuração","Recursos","Análise IA"] if user["role"]=="ADM" else visitor
     if st.session_state.get("navigation") not in allowed:
         st.session_state.navigation="Home"
     with st.sidebar:
@@ -134,6 +136,9 @@ def main():
         st.success("Login realizado com sucesso.")
     try:
         endpoint = os.environ.get("MONITORAMENTO_API_URL", "").strip()
+        if page == 'Galeria' and source != 'Firebase':
+            st.info('A Galeria consulta as miniaturas guardadas no Firebase. Selecione a fonte Firebase para usá-la.')
+            return
         if source == 'Testes IA recebidos':
             if page == 'Análise IA':
                 from ui.vision import render as render_ia
@@ -153,6 +158,10 @@ def main():
             if page == 'Análise IA':
                 from ui.vision import render as render_ia
                 render_ia(client, backend, token)
+            elif page == 'Galeria':
+                # Fora do fragmento de 10 s: as miniaturas só são baixadas ao mudar filtro ou página.
+                from ui.gallery import render as render_gallery
+                render_gallery(client)
             else:
                 render(page, client, backend, token)
             return

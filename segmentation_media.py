@@ -39,6 +39,36 @@ def encode(image, format='PNG', **options):
     return base64.b64encode(stream.getvalue()).decode('ascii')
 
 
+GALLERY_WIDTH = 320
+GALLERY_MAX_BASE64 = 20_000
+
+
+def gallery_thumbnail(image_base64, width=GALLERY_WIDTH, limit=GALLERY_MAX_BASE64):
+    """Miniatura da Galeria: JPEG com 320 px de largura (320 x 240 no 4:3), qualidade 70.
+    Se o base64 passar de 20 KB, reduz a qualidade de 5 em 5 até 50. Devolve (base64, qualidade)."""
+    image = open_image(base64.b64decode(image_base64, validate=True))
+    height = max(1, round(image.height * width / image.width))
+    image = image.resize((width, height), Image.LANCZOS)
+    for quality in range(70, 45, -5):
+        encoded = encode(image, 'JPEG', quality=quality, optimize=True)
+        if len(encoded) <= limit:
+            break
+    return encoded, quality
+
+
+def gallery_entry(metadata, result):
+    """Registro de galeria/{device}/{id}: miniatura e metadados curtos. Só para capturas da câmera."""
+    if metadata.get('acquisition') != 'camera':
+        return None
+    thumbnail, quality = gallery_thumbnail(result['image_base64'])
+    diagnosis = metadata.get('quality') or {}
+    return dict(timestamp_ms=metadata['timestamp_ms'], acquisition='camera', source_name=metadata.get('source_name', ''),
+                water_fraction=metadata.get('water_fraction'), model_name=metadata.get('model_name', ''),
+                model_sha256=str(metadata.get('model_sha256', ''))[:16],
+                imagem_inadequada=bool(diagnosis.get('imagem_inadequada', False)), motivo=diagnosis.get('motivo', ''),
+                thumbnail_base64=thumbnail, thumbnail_quality=quality)
+
+
 def previews(result):
     # Últimas quatro análises: imagem reduzida e máscara SEM compressão com perdas.
     # Isso permite consultar a Home sem a Pi e sem exigir um bucket Storage.

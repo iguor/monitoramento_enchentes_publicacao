@@ -108,6 +108,13 @@ def device_status(client):
     st.metric('Análises aguardando envio ao Firebase',beat.get('analysis_pending',0))
     st.caption('Fonte do coletor: ' + beat.get('source_mode', 'não informada'))
     st.caption('Câmera: ' + beat.get('camera_status', 'não informada'))
+    failures = beat.get('camera_failures')
+    st.metric('Falhas seguidas da câmera', 'Não informado' if failures is None else failures)
+    if beat.get('camera_last_error'):
+        st.warning('Último erro da câmera: ' + beat['camera_last_error'])
+    st.caption('Modelo de IA em uso: ' + (beat.get('model') or 'não informado'))
+    if beat.get('model_error'):
+        st.error('Modelo indisponível; capturas guardadas sem análise: ' + beat['model_error'])
     if beat.get('last_success'):
         st.caption('Última coleta válida: ' + timestamp(pd.Timestamp(beat['last_success'])))
     if beat.get('last_analysis'):

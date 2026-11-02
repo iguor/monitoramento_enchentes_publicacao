@@ -64,6 +64,13 @@ class Publisher:
             return dict(sorted(values.items(),key=lambda item:(item[1]['timestamp_ms'],item[0]))[-4:])
         self.db.reference('previews/'+metadata['device_id'],app=self.app).transaction(keep_latest)
         record['images_location']='rtdb_preview'
+        # Galeria: uma miniatura por captura da câmera, gravada na chave da análise (sem transação no nó).
+        # galeria_tempos guarda só o horário, para contar o período sem baixar as miniaturas.
+        from segmentation_media import gallery_entry
+        entry=gallery_entry(metadata,result)
+        if entry is not None:
+            self.db.reference(f"galeria/{metadata['device_id']}/{metadata['id']}",app=self.app).set(entry)
+            self.db.reference(f"galeria_tempos/{metadata['device_id']}/{metadata['id']}",app=self.app).set(metadata['timestamp_ms'])
         if self.bucket is not None:
             prefix=f"analises/{metadata['device_id']}/{metadata['id']}"
             for field,suffix in [('image_base64','.png'),('mask_base64','-mask.png'),('overlay_base64','-overlay.png')]:
