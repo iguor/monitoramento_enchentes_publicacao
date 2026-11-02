@@ -25,7 +25,7 @@ Fase atual (31/10/2026): preparação do teste de campo de 7 dias, conforme o do
 
 ## Ambientes Python (Windows)
 
-- `.venv`: painel e testes. Suítes: `.venv\Scripts\python.exe deploy\verificar.py` (74 testes).
+- `.venv`: painel e testes. Suítes: `.venv\Scripts\python.exe deploy\verificar.py` (102 testes; 2 pulados exigem o runtime de IA).
 - `.venv-otimizar`: TensorFlow 2.20, Keras 3.15, `ai_edge_litert`. Scripts de IA: `ia\validar_modelo.py`, `ia\converter_keras.py`, `ia\avaliar_modelo_final.py`.
 - `ia\.venv`: Python 3.12 (histórico).
 - O Python do sistema não tem as bibliotecas do projeto.
@@ -43,8 +43,19 @@ Fase atual (31/10/2026): preparação do teste de campo de 7 dias, conforme o do
 ## Modelos (contratos de entrada diferentes)
 
 - Antigo, em uso: `ia/unet_iarah_model.tflite`, 256×256, entrada imagem/255, SHA-256 `b13da76f…f7fc5067`.
-- Final (Nathan, U-Net com codificador ResNet50): `unet_iarah_resnet_final.tflite`, 384×384, entrada de 0 a 255, `preprocess_input` já embutido no modelo; nunca aplicar de novo. SHA-256 `9f70282a…88be4f`. Ainda não integrado ao pipeline.
-- Calibração e painel trabalham no plano 256×256.
+- Final (Nathan, U-Net com codificador ResNet50): `unet_iarah_resnet_final.tflite`, 384×384, entrada de 0 a 255, `preprocess_input` já embutido no modelo; nunca aplicar de novo. SHA-256 `9f70282a…88be4f`.
+- Calibração e painel trabalham no plano 256×256. A saída 384 do modelo final é reduzida por média de área das probabilidades antes do argmax (`reduce_probabilities`).
+- Contrato de cada modelo em `ia/<modelo>.json` (`sha256`, `input_size`, `input_scale`, `preprocess_embutido`), ao lado do `.tflite`. O `Segmenter` recusa o modelo se o SHA, o contrato ou os tensores não baterem.
+- Escolha na Pi: chave `model` do `raspberry/config.json` (ex.: `"../ia/unet_iarah_resnet_final.tflite"`); sem a chave, o modelo antigo. Sem troca automática: se o modelo falhar, a captura é guardada com `<id>.sem_analise.json` ao lado do original e o heartbeat leva `model_error`.
+
+### Onde fica o `.tflite` final
+
+- Versionado no Git em `ia/unet_iarah_resnet_final.tflite` (82 MB, abaixo do limite de 100 MB do GitHub), junto com o contrato `ia/unet_iarah_resnet_final.json`. O repositório é privado (Igor e Nathan).
+- Outras cópias: original do Nathan em `C:\Users\fabia\Downloads\final-keras`; na Pi, em `ia/unet_iarah_resnet_final.tflite`. Sempre conferido pelo SHA-256 do `.json`.
+- Cópia de segurança: pasta privada no Google Drive (a definir). Não publicar em Release nem tornar o repositório público: o modelo é do Nathan e a licença do dataset ainda não foi conferida.
+- Conferir no Windows: `(Get-FileHash ia\unet_iarah_resnet_final.tflite -Algorithm SHA256).Hash` deve ser igual ao `sha256` do `.json` (comparação sem diferenciar maiúsculas).
+- Enviar para a Pi: `enviar_raspberry.ps1 -Destino igornathan@iarah-pi -ComModelo` (envia como `.part`, confere o SHA na Pi com `sha256sum -c` e só então renomeia). O pacote comum não leva o modelo final, para não reenviar 82 MB a cada envio.
+- Testes com os modelos reais (pulados no `.venv`): `.venv-otimizar\Scripts\python.exe -m unittest ia.tests.test_modelo_real -v`.
 
 ## Firebase
 

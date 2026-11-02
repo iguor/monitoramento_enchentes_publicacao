@@ -16,7 +16,8 @@ def include(path):
         return False
     if any(relative.as_posix().startswith(folder+'/') for folder in DATASET_FOLDERS):
         return False
-    if relative.as_posix() in ('raspberry/config.json','.streamlit/secrets.toml','deploy/windows/config.local.json'):
+    # Modelo final (82 MB): vai só com enviar_raspberry.ps1 -ComModelo, com SHA conferido na Pi.
+    if relative.as_posix() in ('raspberry/config.json','.streamlit/secrets.toml','deploy/windows/config.local.json','ia/unet_iarah_resnet_final.tflite'):
         return False
     return not any(fnmatch.fnmatch(path.name,pattern) for pattern in ('*.pyc','*.log','*.sqlite*','*.db','*.env','*service-account*','*firebase-adminsdk*'))
 

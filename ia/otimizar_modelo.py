@@ -146,7 +146,11 @@ def carregar(caminho):
 
 def medir_variante(caminho, pares, tensores_ref):
     from ia.inference import Segmenter
-    seg = Segmenter(model=caminho, num_threads=2)
+    import hashlib
+    # Variantes geradas aqui não têm .json: declaram o contrato do modelo antigo (256, 0 a 1).
+    contrato = dict(sha256=hashlib.sha256(Path(caminho).read_bytes()).hexdigest(), input_size=256,
+                    input_scale='0-1', preprocess_embutido=False)
+    seg = Segmenter(model=caminho, num_threads=2, contract=contrato)
 
     def prever(tensor):
         seg.interpreter.set_tensor(seg.input['index'], tensor)

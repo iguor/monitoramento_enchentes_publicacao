@@ -1,0 +1,51 @@
+{
+  "descricao": "Fase 4: 30 ciclos do coletor na Raspberry Pi 4 com o modelo final do Nathan, em 1280x960, com a API, o painel e o Firebase rodando.",
+  "periodo_utc": ["2026-11-02T21:20:06Z", "2026-11-02T21:41:27Z"],
+  "dispositivo": "pi-001 (laboratório)",
+  "execucao": "coletor à mão: raspberry/main.py --source camera --interval 30 (serviço enchentes-coletor parado durante a medição)",
+  "modelo": {
+    "arquivo": "ia/unet_iarah_resnet_final.tflite",
+    "sha256": "9f70282ac01183f0db2fe14307ea94fa7e129286fa1182ddff5310dec988be4f",
+    "input_size": 384,
+    "input_scale": "0-255",
+    "threads": 2
+  },
+  "camera": {
+    "modelo": "UVC Camera (046d:0825), Webcam USB Logitech C270",
+    "resolucao": [1280, 960],
+    "quadros_estabilizados": "30 de 30 (2 quadros descartados em cada captura)"
+  },
+  "tempos": {
+    "captura_ms": {"mediana": 329.2, "maximo": 405.0},
+    "inferencia_ms": {"mediana": 6163.7, "maximo": 7700.3},
+    "gravacao_original_ms": {"mediana": 28.7, "maximo": 42.4},
+    "captura_ate_banco_s": {"mediana": 9.7, "maximo": 11.8},
+    "banco_ate_firebase_s": {"mediana": 8.4, "maximo": 18.8, "observacao": "amostragem a cada 2 s do status no SQLite"},
+    "captura_ate_firebase_s_aprox": {"mediana": 18.1, "observacao": "soma das medianas acima"},
+    "intervalo_entre_capturas_s": {"mediana": 43.0, "maximo": 45.5, "observacao": "intervalo configurado de 30 s + processamento"}
+  },
+  "envio": {"analises": 30, "enviadas_firebase": 30, "pendentes": 0},
+  "original": {"formato": "JPEG qualidade 95, 4:4:4", "kb_media": 209.2, "kb_minimo": 202.0, "kb_maximo": 213.2,
+               "projecao_7_dias_720_por_dia_gb": 1.05},
+  "memoria": {
+    "coletor_vmhwm_kb": 715224,
+    "coletor_vmhwm_mb": 698,
+    "observacao_medicao": "lido em /proc/<pid>/status do processo Python do coletor ao fim dos 30 ciclos; a coluna de RAM do script de medição apontava para o bash e foi descartada",
+    "free_h_2026-11-02T21:47Z": {"total": "3.7Gi", "usado": "911Mi", "livre": "1.9Gi", "buff_cache": "987Mi", "disponivel": "2.8Gi", "swap_usado": "0B de 2.0Gi"},
+    "ps_rss_kb_2026-11-02T21:47Z": {
+      "nota": "ps -C python3 não listou nada: os serviços rodam como .venv/bin/python; valores de ps -o pid,rss,cmd -C python",
+      "backend/server.py (api)": 25680,
+      "backend/firebase_sync.py (firebase)": 89556,
+      "streamlit app.py (painel)": 60768,
+      "raspberry/main.py (coletor, serviço, já com o modelo final)": 714252
+    }
+  },
+  "temperatura_c": {"inicio": 38.5, "fim": 40.4, "minimo": 36.5, "maximo": 44.8, "apos_medicao_21:47Z": 37.0},
+  "get_throttled": {"inicio": "0x0", "fim": "0x0", "apos_medicao_21:47Z": "0x0"},
+  "firebase": "últimas análises em analises/pi-001 com model_name unet_iarah_resnet_final.tflite e model_sha256 9f70282ac01183f0…; dispositivos/pi-001 com model_error vazio",
+  "pendencias": [
+    "painel não conferido visualmente no navegador",
+    "inferência ~30 vezes acima do RNF01 (200 ms)",
+    "benchmark isolado anterior: 4,9 s com os serviços parados; aqui 6,16 s com os serviços rodando"
+  ]
+}

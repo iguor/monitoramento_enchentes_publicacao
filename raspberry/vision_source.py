@@ -2,6 +2,7 @@
 from io import BytesIO
 from datetime import datetime,timezone
 import hashlib
+import json
 import logging
 from pathlib import Path
 import subprocess
@@ -124,9 +125,38 @@ def capture_camera(config, identifier):
     return content, metadata
 
 
+class ModelUnavailable(RuntimeError):
+    """O modelo configurado não carregou (SHA, contrato ou tensores). Nunca há troca automática de modelo."""
+
+
+def load_segmenter(config):
+    """Carrega o modelo de config['model'] uma vez; se falhar, registra model_error e tenta de novo no próximo ciclo."""
+    if '_segmenter' in config:
+        return config['_segmenter']
+    from ia import inference
+    model = config.get('model') or inference.MODEL
+    try:
+        config['_segmenter'] = Segmenter(model)
+    except (ValueError, RuntimeError, OSError) as exc:
+        config['_model_error'] = f'{Path(model).name}: {exc}'[:300]
+        raise ModelUnavailable('Modelo indisponível; captura guardada sem análise: ' + config['_model_error']) from exc
+    config['_model_error'] = ''
+    return config['_segmenter']
+
+
+def save_unanalyzed(config, capture, identifier, kind, reason):
+    """Marca a captura sem análise com <id>.sem_analise.json ao lado do original (gravação atômica)."""
+    target = Path(config['originals_dir']) / capture['original_path'].split('/', 1)[1]
+    target = target.with_name(f'{identifier}.sem_analise.json')
+    temporary = target.with_name(target.name + '.tmp')
+    temporary.write_text(json.dumps(dict(id=identifier, tipo=kind, motivo=str(reason)[:500],
+                                         registrado_utc=datetime.now(timezone.utc).isoformat(),
+                                         model=str(config.get('model') or ''), capture=capture),
+                                    ensure_ascii=False, indent=2), encoding='utf-8')
+    temporary.replace(target)
+
+
 def analyze_capture(config, cycle, identifier=None):
-    if '_segmenter' not in config:
-        config['_segmenter'] = Segmenter()
     mode = config['source_mode']
     if mode == 'auto':
         mode = 'camera' if camera_available(config) else 'images'
@@ -157,10 +187,19 @@ def analyze_capture(config, cycle, identifier=None):
         config['_camera_status'] = 'online na última captura'
         config['_capture_timestamp'] = capture['captured_at_utc']
         config['_source_name'] = capture['camera_name']
+    # A captura vem antes do modelo: com o modelo indisponível o original continua sendo guardado.
     try:
-        output = config['_segmenter'].analyze(content, config['calibration'])
+        segmenter = load_segmenter(config)
+    except ModelUnavailable as exc:
+        if capture:
+            save_unanalyzed(config, capture, identifier, 'modelo_indisponivel', config['_model_error'])
+            logging.error('Captura %s guardada sem análise (%s): %s', identifier, capture['original_path'], config['_model_error'])
+        raise
+    try:
+        output = segmenter.analyze(content, config['calibration'])
     except Exception as exc:
         if capture:
+            save_unanalyzed(config, capture, identifier, 'falha_analise', exc)
             logging.error('Análise %s falhou; original mantido em %s: %s', identifier, capture['original_path'], exc)
         raise
     if capture:

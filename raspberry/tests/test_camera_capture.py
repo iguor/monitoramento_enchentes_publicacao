@@ -4,6 +4,7 @@ import base64
 from datetime import datetime
 import hashlib
 from io import BytesIO
+import json
 from pathlib import Path
 import sys
 import tempfile
@@ -215,6 +216,56 @@ class CameraCaptureTests(unittest.TestCase):
         capture = self.records()[0]['capture']
         self.assertIs(capture['stabilized'], True)
         self.assertEqual(capture['frames_discarded'], 2)
+
+    def test_model_failure_keeps_capture_without_fallback(self):
+        self.cameras([C270])
+        del self.config['_segmenter']
+        self.config['model'] = self.root / 'unet_iarah_resnet_final.tflite'
+        attempts = []
+
+        def broken(model):
+            attempts.append(Path(model).name)
+            raise ValueError('SHA-256 de unet_iarah_resnet_final.tflite não confere com o contrato')
+        with patch.object(vision_source, 'Segmenter', side_effect=broken):
+            for _ in range(2):
+                with self.assertRaisesRegex(RuntimeError, 'Modelo indisponível'):
+                    collect(self.config, self.store)
+        self.assertEqual(attempts, ['unet_iarah_resnet_final.tflite'] * 2)  # nunca troca para o antigo
+        self.assertEqual(self.records(), [])
+        originals = sorted(self.config['originals_dir'].rglob('*.jpg'))
+        markers = sorted(self.config['originals_dir'].rglob('*.sem_analise.json'))
+        self.assertEqual(len(originals), 2)
+        self.assertEqual([m.name.split('.')[0] for m in markers], [o.stem for o in originals])
+        marker = json.loads(markers[0].read_text(encoding='utf-8'))
+        self.assertEqual(marker['tipo'], 'modelo_indisponivel')
+        self.assertIn('SHA-256', marker['motivo'])
+        self.assertEqual(marker['capture']['original_sha256'],
+                         hashlib.sha256(originals[0].read_bytes()).hexdigest())
+        beat = Heartbeat(self.root / 'token.txt')
+        beat.update(self.config, 0)
+        self.assertIn('SHA-256', beat.snapshot['model_error'])
+        self.assertEqual(beat.snapshot['model'], 'unet_iarah_resnet_final.tflite')
+        self.assertEqual(beat.snapshot['camera_status'], 'online na última captura')
+        # Modelo corrigido: volta a analisar no ciclo seguinte e limpa o erro.
+        with patch.object(vision_source, 'Segmenter', return_value=self.segmenter):
+            collect(self.config, self.store)
+        beat.update(self.config, 0)
+        self.assertEqual(beat.snapshot['model_error'], '')
+        self.assertEqual(len(self.records()), 1)
+
+    def test_model_key_in_config(self):
+        from configuration import load_config
+        base = dict(device_id='pi-teste', interval_seconds=120, scenario='normal', critical_level_cm=270,
+                    hysteresis_cm=10, runtime_dir='runtime', api_url='')
+        path = self.root / 'raspberry' / 'config.json'
+        path.parent.mkdir()
+        path.write_text(json.dumps(base), encoding='utf-8')
+        self.assertIsNone(load_config(path)['model'])
+        path.write_text(json.dumps(dict(base, model='../ia/unet_iarah_resnet_final.tflite')), encoding='utf-8')
+        self.assertEqual(load_config(path)['model'], (self.root / 'ia/unet_iarah_resnet_final.tflite').resolve())
+        path.write_text(json.dumps(dict(base, model='modelo.h5')), encoding='utf-8')
+        with self.assertRaisesRegex(ValueError, 'tflite'):
+            load_config(path)
 
     def test_ntp_query_simulated(self):
         # Função real, com o timedatectl simulado.

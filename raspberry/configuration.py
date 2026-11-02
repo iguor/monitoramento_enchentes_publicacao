@@ -44,7 +44,12 @@ def load_config(path):
             or any(isinstance(v, bool) or not isinstance(v, int) or not 16 <= v <= 4096 for v in size)):
         raise ValueError('capture_size deve ser [largura, altura] em pixels')
     data['capture_size'] = size
-    data['originals_dir'] = (path.parent / data.get('originals_dir', '../runtime/originais')).resolve()
+    # Modelo de IA: caminho do .tflite (com o .json do contrato ao lado); sem a chave, o modelo antigo.
+    model = data.get('model')
+    if model is not None and (not isinstance(model, str) or not model.strip().endswith('.tflite')):
+        raise ValueError('model deve indicar um arquivo .tflite')
+    data['model'] = (path.parent / model).resolve() if model else None
+    data['originals_dir'] =(path.parent / data.get('originals_dir', '../runtime/originais')).resolve()
     data['calibration'] = validate_calibration(data.get('calibration', DEFAULT))
     data['input_dir'] = (path.parent / data.get('input_dir', '../ia/input')).resolve()
     data['analysis_database'] = (path.parent / data.get('analysis_database', '../runtime/analyses.sqlite3')).resolve()

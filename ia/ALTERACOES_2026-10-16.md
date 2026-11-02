@@ -81,3 +81,23 @@ Suíte completa (`deploy/verificar.py`) em 18/10/2026: 71 testes, todos aprovado
 - **Testes:** `ia/tests/test_quality.py` (novo); `ia/tests/test_port.py` foi ajustado à nova API de captura (câmera escolhida pelo `Model`, `capture_image`, original gravado).
 - **Suítes:** 85 de 85 testes passaram com `.venv` (`deploy\verificar.py`). Ainda não foi testado na Pi.
 - **Estabilização do quadro (`raspberry/vision_source.py`, 02/11/2026):** na Pi, o 1º quadro que a C270 entrega após abrir a câmera sai antes do ajuste de exposição e balanço de branco (mais escuro e esverdeado) e podia ficar retido no buffer. Assim, a IA recebia a mesma cena com brilho de ~108 ou ~131, alternando. Agora, depois da espera de 2 s, a captura lê quadros seguidos, descarta pelo menos 2 e guarda o primeiro com variação de brilho de até 3% em relação ao anterior (no máximo 10 leituras; se não estabilizar, grava assim mesmo e registra `stabilized: false`). Metadados novos: `frames_discarded`, `stabilized`, `frame_brightness`. Ensaio na Pi com 50 capturas: brilho de 133,4 a 139,1, todas estabilizadas com 2 descartes, captura de ~217 ms. Suítes: 88 de 88.
+
+## Fase 4: integração do modelo final do Nathan (02/11/2026)
+
+- **Contrato por modelo:** `ia/unet_iarah_model.json` (256, entrada 0-1, sem preprocess embutido, SHA b13da76f…f7fc5067) e `ia/unet_iarah_resnet_final.json` (384, entrada 0-255, `preprocess_input` embutido, SHA 9f70282a…88be4f). O `Segmenter` lê o `.json` ao lado do `.tflite`, confere o SHA-256 **antes** de carregar o interpretador e confere os tensores reais contra o contrato; recusa o modelo se algo não bater. `otimizar_modelo.py` declara o contrato das variantes de teste explicitamente (parâmetro `contract`).
+- **Entrada:** `resize_pixels(image, n)` é o mesmo bilinear de centro de pixel de antes, para qualquer tamanho. Modelo antigo: `resize_input` (÷255), **bit a bit igual** ao pipeline anterior. Modelo final: pixels de 0 a 255 sem divisão, sem troca RGB→BGR e sem subtração de média (o `preprocess_input` já está no modelo).
+- **Saída 384 → 256:** média de área das probabilidades e depois argmax (`reduce_probabilities`). Cada pixel 256 cobre 1,5 x 1,5 pixels 384; a média ponderada conserva a fração de cada classe e evita o serrilhado do vizinho mais próximo sobre rótulos. `estimate()`, calibração, ROI, preview, máscara e sobreposição continuam no plano 256. Para o modelo antigo (256) as probabilidades passam sem alteração.
+- **Metadados:** cada análise passa a registrar `model_name` e `model_input_size`, além do `model_sha256`.
+- **Resultados (17 imagens da divisão antiga, IoU por imagem com nanmean, `.venv-otimizar`):**
+  - modelo final, plano 384: Água 0,8261; Margem 0,4934; Vegetação 0,1337; Fundo 0,7100 (igual à avaliação de 28/10);
+  - modelo final, plano 256 (média de área): Água 0,8251; Margem 0,4935; Vegetação 0,1340; Fundo 0,7103;
+  - modelo antigo pelo pipeline novo: probabilidades idênticas às do pipeline anterior nas 17 imagens; Água 0,6819 (igual a `validacao_reproduzida.csv`).
+  - Ressalva mantida: se o modelo final foi treinado com parte destas 17 imagens, o IoU está otimista.
+- **Testes:** `ia/tests/test_model_contract.py` (interpretador simulado, roda no `.venv`) e `ia/tests/test_modelo_real.py` (modelos reais, só no `.venv-otimizar`; no `.venv` aparece como pulado). Suítes: 102 testes no `.venv`, 100 executados e 2 pulados; 12 de 12 no `.venv-otimizar`.
+- **Na Pi (02/11/2026, 21:20 a 21:41 UTC):** `config.json` com `"capture_size": [1280, 960]` e `"model": "../ia/unet_iarah_resnet_final.tflite"` (cópia anterior em `raspberry/config.json.antes-fase4-20261102`). Modelo enviado com `-ComModelo` e SHA conferido na Pi. 30 ciclos do coletor à mão (`--source camera --interval 30`), todos com o modelo final (9f70282a…), 1280 x 960 e quadro estabilizado:
+  - captura 329 ms (mediana; máx. 405); inferência 6,16 s (mediana; máx. 7,70); gravação do original 29 ms (máx. 42);
+  - da captura até a análise no banco 9,7 s (máx. 11,8); do banco até o envio ao Firebase 8,4 s (máx. 18,8; amostragem de 2 s);
+  - RAM do coletor: VmHWM 698 MB; original 1280 x 960: 209 KB em média (~1,05 GB em 7 dias x 720 capturas);
+  - temperatura 38,5 °C no início e 40,4 °C no fim (máx. 44,8); `get_throttled` 0x0 no início e no fim;
+  - 30 de 30 análises enviadas, nenhuma pendente; o Firebase registra `model_name` e `model_sha256` 9f70282ac01183f0 e o dispositivo com `model_error` vazio.
+  - A inferência continua cerca de 30 vezes acima do RNF01 (200 ms).

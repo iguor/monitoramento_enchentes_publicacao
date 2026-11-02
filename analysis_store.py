@@ -41,7 +41,7 @@ def save(result, project, device, source_name, database=DATABASE, processing_sit
                   model_sha256=details['model_sha256'],calibrated=bool(details['valid']),
                   reason=details['reason'],images_location='panel_local')
     # Só texto: o arquivo original fica na Pi; o caminho é relativo (originais/AAAA-MM-DD/<id>.jpg).
-    for field in ('resolution', 'quality'):
+    for field in ('resolution', 'quality', 'model_name', 'model_input_size'):
         if details.get(field) is not None:
             metadata[field]=details[field]
     if result.get('capture'):

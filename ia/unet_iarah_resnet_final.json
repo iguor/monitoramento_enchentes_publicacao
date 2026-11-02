@@ -1,0 +1,10 @@
+{
+  "nome": "U-Net com codificador ResNet50 (modelo final do Nathan)",
+  "arquivo": "unet_iarah_resnet_final.tflite",
+  "sha256": "9f70282ac01183f0db2fe14307ea94fa7e129286fa1182ddff5310dec988be4f",
+  "input_size": 384,
+  "input_scale": "0-255",
+  "preprocess_embutido": true,
+  "classes": ["Fundo", "Vegetação", "Margem", "Água"],
+  "observacao": "Entrada RGB de 0 a 255; o preprocess_input da ResNet50 (RGB->BGR e média do ImageNet) está dentro do modelo e NÃO deve ser aplicado de novo. O .tflite fica fora do pacote padrão da Pi (enviar_raspberry.ps1 -ComModelo): ver CLAUDE.md."
+}

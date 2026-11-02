@@ -1,0 +1,10 @@
+{
+  "nome": "U-Net do TC1 (modelo antigo)",
+  "arquivo": "unet_iarah_model.tflite",
+  "sha256": "b13da76f21895497b128f5aa0129a867be4a3ad927daebbd8f3db606f7fc5067",
+  "input_size": 256,
+  "input_scale": "0-1",
+  "preprocess_embutido": false,
+  "classes": ["Fundo", "Vegetação", "Margem", "Água"],
+  "observacao": "Entrada RGB redimensionada (bilinear, centro de pixel) e dividida por 255."
+}
