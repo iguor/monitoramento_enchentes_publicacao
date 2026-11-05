@@ -25,7 +25,8 @@ def render(page, client, backend, token):
         st.caption("Contas Firebase." if getattr(backend, "remote_accounts", False) else "Contas locais do painel, válidas nesta sessão.")
         resources(backend, token)
         return
-    live_data(page, client, backend, token)
+    # Período fora do fragmento de 10 s: a página não se redesenha enquanto o usuário digita.
+    live_data(page, client, backend, token, period_selection(page, client))
 
 
 def remote_configuration(client, backend, token):
@@ -134,14 +135,54 @@ def device_status(client):
 
 
 PERIODS = {"Últimas 6 horas": 6, "Últimas 24 horas": 24, "Últimos 3 dias": 72, "Últimos 7 dias": 168}
+CUSTOM = "Personalizado"
+
+
+def period_selection(page, client):
+    """Horas do período relativo, Intervalo do "Personalizado" ou None nas páginas sem período."""
+    if page == "Informações do Dispositivo" or (page == 'Home' and client.endpoint.startswith('firebase://')):
+        return None
+    choice = st.selectbox('Período', [*PERIODS, CUSTOM], index=1, key='periodo_'+page)
+    if choice == CUSTOM:
+        from ui import periodo
+        return periodo.formulario('periodo_personalizado_'+page)
+    return PERIODS[choice]
+
+
+def row_ms(row):
+    if row.get('timestamp_ms') is not None:
+        return int(row['timestamp_ms'])
+    return int(pd.Timestamp(row['timestamp']).timestamp()*1000)
+
+
+def period_rows(page, client, period):
+    """(medições, análises, início, fim, nome de exportação). Personalizado: intervalo fechado, lido
+    uma vez por "Aplicar" e guardado na sessão; os redesenhos de 10 s não consultam o Firebase."""
+    if not isinstance(period, (int, float)) and period is not None:
+        store = st.session_state.setdefault('periodo_dados_'+page, {})
+        signature = (client.device, period)
+        if store.get('signature') != signature:
+            store.clear()
+            store.update(signature=signature,
+                         data=client.readings(since_ms=period.inicio_ms, until_ms=period.fim_ms),
+                         analyses=client.analyses(since_ms=period.inicio_ms, until_ms=period.fim_ms))
+        start, end = period.inicio_ms, period.fim_ms
+        # A API local não filtra por período: o recorte [início, fim] é feito aqui para as duas fontes.
+        inside = lambda rows: [r for r in rows if start <= row_ms(r) <= end]
+        data = dict(store['data'], readings=inside(store['data']['readings']))
+        return data, inside(store['analyses']), start, end, '_'+period.sufixo()
+    end = int(pd.Timestamp.now(tz='UTC').timestamp()*1000)
+    start = end - int((period or 24)*3600*1000)
+    # Só o período escolhido, com leitura incremental (no Firebase) em vez de 1.000 registros fixos.
+    return dict(client.readings(since_ms=start)), client.analyses(since_ms=start), start, end, ''
 
 
 @st.fragment(run_every="10s")
-def live_data(page, client, backend, token):
+def live_data(page, client, backend, token, period=None):
     # Trata erros dentro do fragmento, inclusive nas execuções do temporizador.
     try:
         backend.current_user(token)
-        render_data(page, client, backend, token)
+        render_data(page, client, backend, token, period)
     except PermissionError:
         st.error("Sessão encerrada. Entre novamente no painel.")
     except (ConnectionError, TimeoutError, OSError):
@@ -151,8 +192,11 @@ def live_data(page, client, backend, token):
         st.error("API indisponível. Verifique se o serviço da API está iniciado na Raspberry e se o túnel SSH está aberto. Se você parou os serviços, este aviso é esperado. Nova tentativa automática em 10 segundos.")
 
 
-def render_data(page, client, backend, token):
-    st.caption("Atualização automática a cada 10 segundos enquanto esta página estiver aberta.")
+def render_data(page, client, backend, token, period=None):
+    if isinstance(period, (int, float)) or period is None:
+        st.caption("Atualização automática a cada 10 segundos enquanto esta página estiver aberta.")
+    else:
+        st.caption("Intervalo fechado: " + period.texto() + " (Brasília). Não atualiza sozinho; use \"Aplicar\" para consultar de novo.")
     st.button("Atualizar dados")
     if page == "Informações do Dispositivo":
         device_status(client)
@@ -168,18 +212,14 @@ def render_data(page, client, backend, token):
         else:
             st.info('Aguardando dados: o sincronizador da Raspberry ainda não publicou o resumo da última análise.')
         return
-    choice = st.selectbox('Período', list(PERIODS), index=1, key='periodo_'+page)
-    since = pd.Timestamp.now(tz='UTC') - pd.Timedelta(hours=PERIODS[choice])
-    since_ms = int(since.timestamp()*1000)
-    # Só o período escolhido, com leitura incremental (no Firebase) em vez de 1.000 registros fixos.
-    data = client.readings(since_ms=since_ms)
-    analyses = client.analyses(since_ms=since_ms)
+    data, analyses, start_ms, end_ms, suffix = period_rows(page, client, period)
+    since, until = pd.Timestamp(start_ms, unit='ms', tz='UTC'), pd.Timestamp(end_ms, unit='ms', tz='UTC')
     raspberry_analyses=[row for row in analyses if row.get('processing_site') == 'raspberry']
     if raspberry_analyses:
         analyses=raspberry_analyses
     if page == 'Home' and analyses:
         from ui.cloud_analyses import render as render_analyses
-        render_analyses(page,client,analyses,backend,token)
+        render_analyses(page,client,analyses,backend,token,'analises_ia'+suffix+'.csv')
         return
     data['readings']=[row for row in data['readings'] if row.get('source')=='ia']
     st.caption(f"Fonte: {'Firebase' if client.endpoint.startswith('firebase://') else 'API'} · dispositivo {client.device} · registros identificados pela origem")
@@ -188,9 +228,9 @@ def render_data(page, client, backend, token):
     if not data["readings"]:
         if analyses:
             from ui.cloud_analyses import render as render_analyses
-            render_analyses(page,client,analyses,backend,token)
+            render_analyses(page,client,analyses,backend,token,'analises_ia'+suffix+'.csv')
         else:
-            st.info("Nenhuma medição recebida para este dispositivo.")
+            st.info("Nenhuma captura neste período.")
         return
     try:
         frame = pd.DataFrame(data["readings"])
@@ -232,10 +272,10 @@ def render_data(page, client, backend, token):
             st.caption('Modelo: ' + last['analysis']['model_sha256'][:16])
         st.caption('Retenção local do coletor: 10 dias para imagens com envio confirmado.')
     elif page == "Dashboard":
-        now = pd.Timestamp.now(tz="UTC")
-        selected = frame[(frame.timestamp >= since) & (frame.timestamp <= now)]
+        # Gráfico, tabela e exportação usam o mesmo período da tela.
+        selected = frame[(frame.timestamp >= since) & (frame.timestamp <= until)]
         if selected.empty:
-            st.info("Nenhuma medição no período selecionado.")
+            st.info("Nenhuma captura neste período.")
             return
         a,b,c = st.columns(3)
         a.metric("Último nível recebido", f"{selected.iloc[-1].nivel_cm:.1f} cm")
@@ -245,7 +285,7 @@ def render_data(page, client, backend, token):
         chart.timestamp = chart.timestamp.dt.tz_convert("America/Sao_Paulo").dt.tz_localize(None)
         st.line_chart(chart.set_index("timestamp").rename(columns={"nivel_cm":"Nível (cm)","critical_level_cm":"Limite (cm)"}))
         st.caption("Horários de Brasília. O limite acompanha a configuração de cada registro recebido.")
-        st.download_button("Exportar medições (CSV)", csv_bytes(selected), "medicoes.csv", "text/csv")
+        st.download_button("Exportar medições (CSV)", csv_bytes(selected), "medicoes" + suffix + ".csv", "text/csv")
         table(selected.tail(10).iloc[::-1])
     elif page == "Informações do Dispositivo":
         st.metric("Dispositivo", client.device)

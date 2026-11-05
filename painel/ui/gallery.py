@@ -1,18 +1,12 @@
 """Galeria: miniaturas das capturas da câmera num período, lidas do Firebase (funciona com a Pi desligada)."""
 import base64
-from datetime import datetime, time, timedelta
+from datetime import datetime
 import math
-from zoneinfo import ZoneInfo
 import streamlit as st
+from ui import periodo
+from ui.periodo import BRASILIA
 
-BRASILIA = ZoneInfo('America/Sao_Paulo')
-
-
-def period_ms(day, start_hour, end_hour):
-    """Intervalo [início, fim] em ms UTC para um dia e horas de Brasília; fim 24 = até 23:59:59,999."""
-    start = datetime.combine(day, time(), BRASILIA) + timedelta(hours=start_hour)
-    end = datetime.combine(day, time(), BRASILIA) + timedelta(hours=end_hour)
-    return int(start.timestamp()*1000), int(end.timestamp()*1000) - 1
+CHAVE = 'galeria_periodo'
 
 
 def local_time(ms):
@@ -36,17 +30,17 @@ def details(item):
 def render(client):
     st.subheader('Galeria de capturas')
     st.caption('Miniaturas das capturas da câmera guardadas no Firebase. Imagens de teste não entram. Horários de Brasília.')
-    a, b = st.columns([1, 2])
-    day = a.date_input('Data', value=datetime.now(BRASILIA).date(), format='DD/MM/YYYY', key='galeria_dia')
-    hours = b.slider('Intervalo de horas', 0, 24, (0, 24), key='galeria_horas')
-    start_ms, end_ms = period_ms(day, *hours)
+    # Só "Aplicar" (ou "Atualizar galeria") consulta o Firebase; editar os campos não consulta.
+    interval = periodo.formulario(CHAVE)
+    start_ms, end_ms = interval.inicio_ms, interval.fim_ms
+    # "Atualizar galeria": num intervalo "até agora" o fim passa para o horário atual; num intervalo
+    # fechado o período fica igual. Nos dois casos a página baixada é descartada e consultada de novo.
+    periodo.botao_atualizar(CHAVE, 'Atualizar galeria', lambda: st.session_state.pop('galeria', None))
     signature = (client.device, start_ms, end_ms)
     state = st.session_state.setdefault('galeria', {})
     if state.get('signature') != signature:
         state.clear()
         state.update(signature=signature, cursors=[None], total=None, pages={})
-    if st.button('Atualizar galeria'):
-        state.update(cursors=[None], total=None, pages={})
     try:
         if state['total'] is None:
             state['total'] = client.gallery_count(start_ms, end_ms)
@@ -68,7 +62,7 @@ def render(client):
     m1.metric('Imagens no período', total)
     m2.metric('Página', f'{page_index+1} de {pages}')
     if not page['items']:
-        st.info('Nenhuma captura da câmera neste período.')
+        st.info('Nenhuma captura neste período.')
         return
     for start in range(0, len(page['items']), 4):
         for column, item in zip(st.columns(4), page['items'][start:start+4]):

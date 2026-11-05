@@ -14,7 +14,7 @@ class ApiClient:
             raise ValueError("Configure uma API local HTTP, usando túnel SSH para a Raspberry.")
         self.endpoint, self.device = endpoint.rstrip("/"), device
 
-    def readings(self, since_ms=None):  # since_ms: aceito por compatibilidade; a API local já limita
+    def readings(self, since_ms=None, until_ms=None):  # aceitos por compatibilidade; a API local já limita e o painel recorta o período
         try:
             with urlopen(self.endpoint + "/readings?" + urlencode({"device_id": self.device}), timeout=10) as response:
                 data = json.load(response)
@@ -32,7 +32,7 @@ class ApiClient:
         with urlopen(self.endpoint + '/mask?' + urlencode({'device_id': self.device, 'id': identifier}), timeout=10) as response:
             return response.read(200_001)
 
-    def analyses(self, since_ms=None):
+    def analyses(self, since_ms=None, until_ms=None):
         try:
             with urlopen(self.endpoint+'/analyses?'+urlencode({'device_id':self.device}),timeout=10) as response:
                 return json.load(response)['analyses']

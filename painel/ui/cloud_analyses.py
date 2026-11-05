@@ -39,7 +39,7 @@ def latest_image(client,latest):
     st.caption('Classes no plano de análise de 256 × 256 pixels. Área segmentada não representa altura da água.')
 
 
-def render(page,client,records,backend,token):
+def render(page,client,records,backend,token,export_name='analises_ia.csv'):
     frame=pd.DataFrame(records)
     frame['timestamp']=pd.to_datetime(frame.timestamp,utc=True)
     frame=frame.sort_values('timestamp',ascending=False)
@@ -69,7 +69,7 @@ def render(page,client,records,backend,token):
         st.line_chart(chart.set_index('timestamp'))
         display=frame[['timestamp','source_name','Água (%)','inference_ms','calibrated','model_sha256']]
         table(display)
-        st.download_button('Exportar análises (CSV)',csv_bytes(display),'analises_ia.csv','text/csv')
+        st.download_button('Exportar análises (CSV)',csv_bytes(display),export_name,'text/csv')
     elif page=='Logs':
         processing,access,alerts=st.tabs(['Análises da IA','Acessos ao painel','Alertas'])
         with processing:

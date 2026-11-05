@@ -37,7 +37,7 @@ class ConnectedTests(unittest.TestCase):
                     app.text_input[0].set_value("adm@demo.com")
                     app.text_input[1].set_value("Adm@12345")
                     app.button[0].click().run()
-                    self.assertTrue(any("Nenhuma medição" in i.value for i in app.info))
+                    self.assertTrue(any("Nenhuma captura neste período" in i.value for i in app.info))
                     picture = make_image(275)
                     payload=dict(id="test001",device_id="pi-001",timestamp=datetime.now(timezone.utc).isoformat(),nivel_cm=275,critical_level_cm=270,source="synthetic",scenario="subida",alert_triggered=True,image_base64=base64.b64encode(picture).decode())
                     with urlopen(Request(endpoint+"/readings",data=json.dumps(payload).encode(),headers={"Content-Type":"application/json"})) as response:
@@ -48,7 +48,7 @@ class ConnectedTests(unittest.TestCase):
                         self.assertFalse(app.exception,page)
                         if page == "Dashboard":
                             self.assertFalse(app.metric)
-                            self.assertTrue(any('Nenhuma medição' in i.value for i in app.info))
+                            self.assertTrue(any('Nenhuma captura neste período' in i.value for i in app.info))
                     with patch("services.api_client.urlopen",side_effect=OSError("offline")):
                         app.sidebar.radio[0].set_value("Home").run()
                         self.assertTrue(app.error)

@@ -41,29 +41,52 @@ class FirebaseClient:
             TRAFFIC[category] = TRAFFIC.get(category, 0) + len(json.dumps(value, separators=(',', ':'), ensure_ascii=False).encode())
         return value
 
-    def _history(self, node, since_ms, message):
-        from services.cache import history, DAY_MS
+    def _history(self, node, since_ms, message, until_ms=None):
+        from services.cache import history, DAY_MS, RANGES, HistoryStore
         if since_ms is None:
             since_ms = int(datetime.now(timezone.utc).timestamp()*1000) - DAY_MS
         self.backend.current_user(self.token)  # a sessão é conferida antes de entregar o cache compartilhado
-        def query(start):
-            rows = self._reference(f'{node}/{self.device}').order_by_child('timestamp_ms').start_at(start).get() or {}
-            return self._measured(rows, node)
+        def query(start, end=None):
+            q = self._reference(f'{node}/{self.device}').order_by_child('timestamp_ms').start_at(start)
+            if end is not None:
+                q = q.end_at(end)
+            return self._measured(q.get() or {}, node)
         try:
-            return history(self.backend.settings.project_id, node, self.device).fetch(query, since_ms)
+            store = history(self.backend.settings.project_id, node, self.device)
+            if until_ms is None:
+                return store.fetch(query, since_ms)
+            # Intervalo fechado: (1) memória do histórico compartilhado, se ela cobre o intervalo;
+            # (2) LRU de consultas fechadas; (3) consulta limitada por início e fim. Nunca amplia o
+            # histórico compartilhado (senão o servidor passaria a recarregar o período maior).
+            rows = store.snapshot(since_ms, until_ms)
+            if rows is not None:
+                return rows
+            key = (self.backend.settings.project_id, node, self.device, since_ms, until_ms)
+            rows = RANGES.get(key)
+            if rows is None:
+                raw = query(since_ms, until_ms)
+                rows = sorted((dict(row, id=row.get('id', k)) for k, row in raw.items()),
+                              key=lambda r: (r.get('timestamp_ms', 0), r['id']), reverse=True)
+                now_ms = int(datetime.now(timezone.utc).timestamp()*1000)
+                if until_ms < now_ms - HistoryStore.OVERLAP_MS:  # fechado há mais de 10 min: não recebe atrasados
+                    import json
+                    RANGES.put(key, rows, len(json.dumps(raw, separators=(',', ':'), ensure_ascii=False).encode()))
+            return rows
         except PermissionError:
             raise
         except Exception:
             raise ConnectionError(message) from None
 
-    def readings(self, since_ms=None):
-        """Medições do período (padrão: 24 h), com leitura incremental e cache compartilhado."""
-        rows = self._history('medicoes', since_ms, 'Não foi possível carregar as medições do Firebase')
+    def readings(self, since_ms=None, until_ms=None):
+        """Medições do período (padrão: 24 h), com leitura incremental e cache compartilhado.
+        Com until_ms, intervalo fechado [since_ms, until_ms] (Período "Personalizado")."""
+        rows = self._history('medicoes', since_ms, 'Não foi possível carregar as medições do Firebase', until_ms)
         return dict(readings=rows, truncated=False)
 
-    def analyses(self, since_ms=None):
-        """Análises do período (padrão: 24 h), com leitura incremental e cache compartilhado."""
-        return self._history('analises', since_ms, 'Não foi possível consultar as análises Firebase')
+    def analyses(self, since_ms=None, until_ms=None):
+        """Análises do período (padrão: 24 h), com leitura incremental e cache compartilhado.
+        Com until_ms, intervalo fechado [since_ms, until_ms] (Período "Personalizado")."""
+        return self._history('analises', since_ms, 'Não foi possível consultar as análises Firebase', until_ms)
 
     def summary(self):
         """Resumo leve (resumo/{device}): última análise e ids das 4 prévias. None se ainda não existir."""

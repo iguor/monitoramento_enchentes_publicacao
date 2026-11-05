@@ -1,6 +1,6 @@
 """Galeria: consulta por período com paginação e a página no painel (AppTest)."""
 import base64
-from datetime import date, datetime, timezone
+from datetime import date, datetime, time, timedelta, timezone
 from io import BytesIO
 import os
 from pathlib import Path
@@ -14,7 +14,7 @@ from services.mock_backend import MockBackend
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
 from services.firebase_client import FirebaseClient
-from ui.gallery import period_ms
+from ui.periodo import BRASILIA
 
 
 class FakeQuery:
@@ -107,22 +107,25 @@ class GalleryQueryTests(unittest.TestCase):
         self.assertEqual((len(page['items']), page['next_before']), (24, None))
         self.assertEqual(client.gallery_page(0, 4_999)['items'], [])
 
-    def test_period_in_brasilia_time(self):
-        start, end = period_ms(date(2026, 11, 2), 6, 18)
-        self.assertEqual(datetime.fromtimestamp(start/1000, timezone.utc).isoformat(), '2026-11-02T09:00:00+00:00')
-        self.assertEqual(end - start, 12*3600*1000 - 1)
-        whole_start, whole_end = period_ms(date(2026, 11, 2), 0, 24)
-        self.assertEqual(whole_end - whole_start, 24*3600*1000 - 1)
+
+
+def ms(moment):
+    return int(moment.timestamp()*1000)
 
 
 class GalleryPageTests(unittest.TestCase):
-    def open(self, email='adm@demo.com', password='Adm@12345', total=30):
-        from ui.gallery import BRASILIA
-        now_ms = period_ms(datetime.now(BRASILIA).date(), 12, 13)[0]  # meio-dia de hoje: longe da virada do dia
+    def open(self, email='adm@demo.com', password='Adm@12345', total=30, extra=None):
+        # Relógio do componente fixo ao meio-dia de hoje (longe da virada do dia) e ajustável no teste.
+        self.now = datetime.combine(datetime.now(BRASILIA).date(), time(12, 0), BRASILIA)
+        clock = patch('ui.periodo.agora', side_effect=lambda: self.now)
+        clock.start()
+        self.addCleanup(clock.stop)
+        now_ms = ms(self.now) - 60_000
         data = {f'img{i:02d}': dict(timestamp_ms=now_ms - i*1000, thumbnail_base64=thumbnail(), water_fraction=.25,
                                     model_name='unet_iarah_resnet_final.tflite', model_sha256='9f70282ac01183f0',
                                     imagem_inadequada=(i == 0), motivo='escura' if i == 0 else '', source_name='Webcam USB Logitech C270')
                 for i in range(total)}
+        data.update(extra or {})
         real, _ = fake_client(data)
         client = Mock(endpoint='firebase://unit', device='pi-001', GALLERY_PAGE=24)
         client.gallery_count.side_effect = lambda s, e: real.gallery_count(s, e)
@@ -165,6 +168,91 @@ class GalleryPageTests(unittest.TestCase):
         self.assertEqual(len(app.get('image')), first_page - 18)  # 24 -> 6 miniaturas
         next(b for b in app.button if b.label == '◀ Mais recentes').click().run()
         self.assertEqual({m.label: m.value for m in app.metric}['Página'], '1 de 2')
+
+    def counts(self):
+        return [c.args for c in self.client.gallery_count.call_args_list]
+
+    def caption(self, app):
+        return next(c.value for c in app.caption if c.value.startswith('Intervalo aplicado'))
+
+    def test_default_today_until_now_and_apply_only_on_submit(self):
+        app = self.open()
+        today = self.now.date()
+        start = datetime.combine(today, time(0, 0), BRASILIA)
+        self.assertEqual(self.counts(), [(ms(start), ms(self.now))])  # hoje 00:00 até agora
+        self.assertIn(', até agora', self.caption(app))
+        app.text_input(key='galeria_periodo_hi').set_value('11:00')
+        app.text_input(key='galeria_periodo_hf').set_value('11:30')
+        self.assertEqual(len(self.counts()), 1)  # campos alterados, sem Aplicar: nada consultado
+        next(b for b in app.button if b.label == 'Aplicar').click().run()
+        self.assertFalse(app.exception)
+        eleven = datetime.combine(today, time(11, 0), BRASILIA)
+        self.assertEqual(self.counts()[-1], (ms(eleven), ms(eleven) + 30*60_000 + 59_999))
+        self.assertEqual(len(self.counts()), 2)
+        self.assertEqual({m.label: m.value for m in app.metric}['Imagens no período'], '0')
+        self.assertTrue(any(i.value == 'Nenhuma captura neste período.' for i in app.info))
+
+    def test_invalid_period_does_not_query(self):
+        app = self.open()
+        app.text_input(key='galeria_periodo_hi').set_value('13:00')  # meio-dia + 1 h: futuro
+        next(b for b in app.button if b.label == 'Aplicar').click().run()
+        self.assertTrue(any('O início está no futuro.' in e.value for e in app.error))
+        app.text_input(key='galeria_periodo_hi').set_value('10:00')
+        app.text_input(key='galeria_periodo_hf').set_value('09:00')
+        next(b for b in app.button if b.label == 'Aplicar').click().run()
+        self.assertTrue(any('O fim deve ser depois do início.' in e.value for e in app.error))
+        app.date_input(key='galeria_periodo_di').set_value(self.now.date() - timedelta(days=8))
+        app.text_input(key='galeria_periodo_hf').set_value('11:00')
+        next(b for b in app.button if b.label == 'Aplicar').click().run()
+        self.assertTrue(any('7 dias' in e.value for e in app.error))
+        app.date_input(key='galeria_periodo_di').set_value(self.now.date())
+        app.text_input(key='galeria_periodo_hf').set_value('24:00')
+        next(b for b in app.button if b.label == 'Aplicar').click().run()
+        self.assertTrue(any('24:00 não existe' in e.value for e in app.error))
+        app.text_input(key='galeria_periodo_hf').set_value('10:60')
+        next(b for b in app.button if b.label == 'Aplicar').click().run()
+        self.assertTrue(any('minutos vão de 00 a 59' in e.value for e in app.error))
+        self.assertEqual(len(self.counts()), 1)  # só a consulta inicial
+        app.text_input(key='galeria_periodo_hi').set_value('930')  # digitação curta: 09:30
+        app.text_input(key='galeria_periodo_hf').set_value('10h15')
+        next(b for b in app.button if b.label == 'Aplicar').click().run()
+        nine_thirty = ms(datetime.combine(self.now.date(), time(9, 30), BRASILIA))
+        self.assertEqual(self.counts()[-1], (nine_thirty, nine_thirty + 45*60_000 + 59_999))
+
+    def test_shortcuts_fill_fields_without_query(self):
+        app = self.open()
+        today = self.now.date()
+        next(b for b in app.button if b.label == 'Ontem').click().run()
+        values = [app.date_input(key='galeria_periodo_di').value, app.text_input(key='galeria_periodo_hi').value,
+                  app.date_input(key='galeria_periodo_df').value, app.text_input(key='galeria_periodo_hf').value]
+        self.assertEqual(values, [today - timedelta(days=1), '00:00', today - timedelta(days=1), '23:59'])
+        self.assertEqual(len(self.counts()), 1)
+        self.now += timedelta(minutes=5)
+        next(b for b in app.button if b.label == 'Hoje').click().run()
+        values = [app.date_input(key='galeria_periodo_di').value, app.text_input(key='galeria_periodo_hi').value,
+                  app.date_input(key='galeria_periodo_df').value, app.text_input(key='galeria_periodo_hf').value]
+        self.assertEqual(values, [today, '00:00', today, '12:05'])
+        self.assertEqual(len(self.counts()), 1)
+
+    def test_refresh_moves_end_only_when_until_now(self):
+        app = self.open()
+        start = ms(datetime.combine(self.now.date(), time(0, 0), BRASILIA))
+        self.now += timedelta(minutes=30)
+        next(b for b in app.button if b.label == 'Atualizar galeria').click().run()
+        self.assertEqual(self.counts()[-1], (start, ms(self.now)))  # fim movido para 12:30
+        self.assertIn('12:30, até agora', self.caption(app))
+        self.assertEqual(app.text_input(key='galeria_periodo_hf').value, '12:30')
+        yesterday = self.now.date() - timedelta(days=1)
+        next(b for b in app.button if b.label == 'Ontem').click().run()
+        next(b for b in app.button if b.label == 'Aplicar').click().run()
+        closed = (ms(datetime.combine(yesterday, time(0, 0), BRASILIA)), ms(datetime.combine(yesterday, time(23, 59), BRASILIA)) + 59_999)
+        self.assertEqual(self.counts()[-1], closed)
+        self.now += timedelta(minutes=30)
+        calls = len(self.counts())
+        next(b for b in app.button if b.label == 'Atualizar galeria').click().run()
+        self.assertEqual(len(self.counts()), calls + 1)  # consultou de novo...
+        self.assertEqual(self.counts()[-1], closed)       # ...com o mesmo intervalo fechado
+        self.assertNotIn('até agora', self.caption(app))
 
     def test_visitor_sees_gallery(self):
         app = self.open('visitante@demo.com', 'Visita@12345', total=3)

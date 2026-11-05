@@ -9,10 +9,13 @@ DAY_MS = 24 * 3600 * 1000
 
 
 class ImageCache:
-    """LRU de imagens imutáveis (prévias por id de análise). max_entries limita a memória."""
-    def __init__(self, max_entries=64):
-        self.max_entries = max_entries
+    """LRU de valores imutáveis (prévias por id, consultas de intervalos fechados).
+
+    max_entries limita o número de itens e max_bytes, se dado, a soma dos tamanhos informados em put()."""
+    def __init__(self, max_entries=64, max_bytes=None):
+        self.max_entries, self.max_bytes = max_entries, max_bytes
         self.items = OrderedDict()
+        self.sizes = {}
         self.lock = threading.Lock()
 
     def get(self, key):
@@ -22,12 +25,19 @@ class ImageCache:
                 return self.items[key]
         return None
 
-    def put(self, key, value):
+    def put(self, key, value, size=0):
         with self.lock:
-            self.items[key] = value
+            if self.max_bytes is not None and size > self.max_bytes:
+                return  # sozinho já passa do limite: não guarda
+            self.items[key], self.sizes[key] = value, size
             self.items.move_to_end(key)
-            while len(self.items) > self.max_entries:
-                self.items.popitem(last=False)
+            while len(self.items) > self.max_entries or (self.max_bytes is not None and sum(self.sizes.values()) > self.max_bytes):
+                old, _ = self.items.popitem(last=False)
+                self.sizes.pop(old, None)
+
+    def total_bytes(self):
+        with self.lock:
+            return sum(self.sizes.values())
 
 
 class HistoryStore:
@@ -78,10 +88,26 @@ class HistoryStore:
             rows = [r for r in self.records.values() if r.get('timestamp_ms', 0) >= since]
         return sorted(rows, key=lambda r: (r.get('timestamp_ms', 0), r['id']), reverse=True)
 
+    def snapshot(self, start_ms, end_ms):
+        """Registros de [start_ms, end_ms] direto da memória, sem consultar o Firebase.
+
+        Só quando o cache já cobre o início e foi atualizado depois do fim, com a mesma tolerância da
+        leitura incremental (60 s: um fim "até agora" também serve); senão None (o chamador faz uma
+        consulta limitada). Não amplia o período guardado nem dispara recargas."""
+        with self.lock:
+            if (self.loaded_from is None or start_ms < self.loaded_from
+                    or (self.last_incremental + self.INCREMENTAL_S)*1000 < end_ms):
+                return None
+            rows = [r for r in self.records.values() if start_ms <= r.get('timestamp_ms', 0) <= end_ms]
+        return sorted(rows, key=lambda r: (r.get('timestamp_ms', 0), r['id']), reverse=True)
+
 
 _LOCK = threading.Lock()
 _STORES = {}
 IMAGES = ImageCache(max_entries=64)
+# Consultas de intervalos personalizados já fechados: 8 entradas e no máximo 30 MB no total
+# (8 consultas de 7 dias somariam cerca de 60 MB na memória do Streamlit Cloud).
+RANGES = ImageCache(max_entries=8, max_bytes=30_000_000)
 
 
 def history(*key):
