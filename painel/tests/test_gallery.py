@@ -219,20 +219,26 @@ class GalleryPageTests(unittest.TestCase):
         nine_thirty = ms(datetime.combine(self.now.date(), time(9, 30), BRASILIA))
         self.assertEqual(self.counts()[-1], (nine_thirty, nine_thirty + 45*60_000 + 59_999))
 
-    def test_shortcuts_fill_fields_without_query(self):
+    def test_shortcuts_fill_fields_and_apply(self):
         app = self.open()
         today = self.now.date()
+        yesterday = today - timedelta(days=1)
         next(b for b in app.button if b.label == 'Ontem').click().run()
         values = [app.date_input(key='galeria_periodo_di').value, app.text_input(key='galeria_periodo_hi').value,
                   app.date_input(key='galeria_periodo_df').value, app.text_input(key='galeria_periodo_hf').value]
-        self.assertEqual(values, [today - timedelta(days=1), '00:00', today - timedelta(days=1), '23:59'])
-        self.assertEqual(len(self.counts()), 1)
+        self.assertEqual(values, [yesterday, '00:00', yesterday, '23:59'])
+        # Aplica sem clicar em "Aplicar": ontem 00:00 até 23:59:59,999.
+        self.assertEqual(self.counts()[-1], (ms(datetime.combine(yesterday, time(0, 0), BRASILIA)),
+                                             ms(datetime.combine(yesterday, time(23, 59), BRASILIA)) + 59_999))
+        self.assertNotIn('até agora', self.caption(app))
         self.now += timedelta(minutes=5)
         next(b for b in app.button if b.label == 'Hoje').click().run()
         values = [app.date_input(key='galeria_periodo_di').value, app.text_input(key='galeria_periodo_hi').value,
                   app.date_input(key='galeria_periodo_df').value, app.text_input(key='galeria_periodo_hf').value]
         self.assertEqual(values, [today, '00:00', today, '12:05'])
-        self.assertEqual(len(self.counts()), 1)
+        self.assertEqual(self.counts()[-1], (ms(datetime.combine(today, time(0, 0), BRASILIA)), ms(self.now)))
+        self.assertIn(', até agora', self.caption(app))
+        self.assertEqual(len(self.counts()), 3)  # padrão + Ontem + Hoje
 
     def test_refresh_moves_end_only_when_until_now(self):
         app = self.open()
@@ -243,8 +249,7 @@ class GalleryPageTests(unittest.TestCase):
         self.assertIn('12:30, até agora', self.caption(app))
         self.assertEqual(app.text_input(key='galeria_periodo_hf').value, '12:30')
         yesterday = self.now.date() - timedelta(days=1)
-        next(b for b in app.button if b.label == 'Ontem').click().run()
-        next(b for b in app.button if b.label == 'Aplicar').click().run()
+        next(b for b in app.button if b.label == 'Ontem').click().run()  # atalho já aplica
         closed = (ms(datetime.combine(yesterday, time(0, 0), BRASILIA)), ms(datetime.combine(yesterday, time(23, 59), BRASILIA)) + 59_999)
         self.assertEqual(self.counts()[-1], closed)
         self.now += timedelta(minutes=30)

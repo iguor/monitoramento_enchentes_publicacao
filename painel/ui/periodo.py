@@ -1,6 +1,7 @@
 """Período com data e hora de início e fim (Brasília), compartilhado por Galeria, Dashboard e Logs.
 
-Os campos ficam num st.form: o Firebase só é consultado ao clicar em "Aplicar". As regras ficam em
+Os campos ficam num st.form: o Firebase só é consultado ao clicar em "Aplicar" ou num atalho
+(Última hora, Hoje, Ontem), que preenche os campos e já aplica o período. As regras ficam em
 funções puras (validar, atalho, ler_hora), testáveis sem Streamlit."""
 from dataclasses import dataclass
 from datetime import date, datetime, time, timedelta
@@ -115,12 +116,24 @@ def _valor_hora(valor):
 
 
 def _preencher(chave, nome, momento=None):
-    """Callback dos atalhos (roda antes dos widgets): só preenche os campos, não consulta nada."""
+    """Preenche os 4 campos com um atalho (roda antes dos widgets)."""
     di, hi, df, hf, ate_agora = atalho(nome, momento)
     state = st.session_state
     state[chave+'_di'], state[chave+'_hi'] = di, _valor_hora(hi)
     state[chave+'_df'], state[chave+'_hf'] = df, _valor_hora(hf)
     state[chave+'_auto'] = (df, hf) if ate_agora else None
+
+
+def _aplicar_atalho(chave, nome):
+    """Callback dos atalhos: preenche os campos e já aplica o período (sem precisar de "Aplicar")."""
+    momento = agora()
+    _preencher(chave, nome, momento)
+    di, hi, df, hf, ate_agora = atalho(nome, momento)
+    intervalo, erro, _ = validar(di, hi, df, hf, momento, fim_em_agora=ate_agora)
+    if erro:
+        st.session_state[chave+'_msg'] = ('error', erro)
+    else:
+        st.session_state[chave] = intervalo
 
 
 def _campo_hora(coluna, rotulo, chave):
@@ -163,7 +176,7 @@ def formulario(chave, padrao='Hoje'):
             if state[chave]:
                 break
     for coluna, nome in zip(st.columns(len(ATALHOS)), ATALHOS):
-        coluna.button(nome, key=f'{chave}_atalho_{nome}', on_click=_preencher, args=(chave, nome), width='stretch')
+        coluna.button(nome, key=f'{chave}_atalho_{nome}', on_click=_aplicar_atalho, args=(chave, nome), width='stretch')
     hoje = agora().date()
     with st.form(chave+'_form'):
         a, b = st.columns(2)

@@ -232,8 +232,8 @@ class DashboardPersonalizadoTests(unittest.TestCase):
         app.run()  # redesenho (como o de 10 s): usa o resultado guardado
         self.assertEqual(client.analyses.call_count, calls)
         client.analyses.return_value = []
-        next(b for b in app.button if b.label == 'Ontem').click().run()
-        next(b for b in app.button if b.label == 'Aplicar').click().run()
+        next(b for b in app.button if b.label == 'Ontem').click().run()  # atalho já aplica
+        self.assertEqual(client.analyses.call_args.kwargs['until_ms'], int(at(23, 59).timestamp()*1000) - 86_400_000 + 59_999)
         self.assertTrue(any(i.value == 'Nenhuma captura neste período.' for i in app.info))
 
 
