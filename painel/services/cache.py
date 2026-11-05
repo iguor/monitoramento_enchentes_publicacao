@@ -1,0 +1,92 @@
+"""Caches do painel compartilhados entre as abas do mesmo servidor, com limite de memória.
+
+Objetivo: o painel não pode reler o histórico inteiro do RTDB a cada 10 s (cota do Spark: 10 GB/mês)."""
+from collections import OrderedDict
+import threading
+import time
+
+DAY_MS = 24 * 3600 * 1000
+
+
+class ImageCache:
+    """LRU de imagens imutáveis (prévias por id de análise). max_entries limita a memória."""
+    def __init__(self, max_entries=64):
+        self.max_entries = max_entries
+        self.items = OrderedDict()
+        self.lock = threading.Lock()
+
+    def get(self, key):
+        with self.lock:
+            if key in self.items:
+                self.items.move_to_end(key)
+                return self.items[key]
+        return None
+
+    def put(self, key, value):
+        with self.lock:
+            self.items[key] = value
+            self.items.move_to_end(key)
+            while len(self.items) > self.max_entries:
+                self.items.popitem(last=False)
+
+
+class HistoryStore:
+    """Histórico de um nó ordenado por timestamp_ms, com leitura incremental.
+
+    - Incremental a cada INCREMENTAL_S: reconsulta os últimos OVERLAP_MS e deduplica pelo id, para não
+      perder itens que chegam atrasados (ex.: reenvio da fila com timestamp antigo).
+    - Recarga completa do período a cada FULL_S (1 h) até 24 h de período; acima disso, período/24
+      (7 dias: a cada 7 h). Também recarrega quando a tela pede um período mais antigo.
+    - Corta em MAX_AGE_MS (7 dias): a memória do Streamlit Cloud é limitada."""
+    INCREMENTAL_S = 60
+    FULL_S = 3600
+    OVERLAP_MS = 10 * 60 * 1000
+    MAX_AGE_MS = 7 * DAY_MS
+
+    def __init__(self, clock=time.time):
+        self.clock = clock
+        self.records = {}
+        self.loaded_from = None
+        self.last_full = None
+        self.last_incremental = None
+        self.lock = threading.Lock()
+
+    def fetch(self, query, since_ms):
+        """query(start_ms) -> {id: registro com timestamp_ms}. Devolve os registros desde since_ms, do mais novo ao mais antigo."""
+        with self.lock:
+            now = self.clock()
+            floor = int(now * 1000) - self.MAX_AGE_MS
+            since = max(int(since_ms), floor)
+            if self.loaded_from is not None and self.loaded_from < floor:
+                self.loaded_from = floor
+            # Recarga completa a cada 1 h para períodos de até 24 h; em períodos maiores, proporcional
+            # (3 dias: 3 h; 7 dias: 7 h), para o custo diário ficar parecido com o de 24 h.
+            span_s = 0 if self.loaded_from is None else (now * 1000 - self.loaded_from) / 1000
+            full_every = self.FULL_S if span_s <= 2 * DAY_MS / 1000 else span_s / 24
+            full = (self.loaded_from is None or since < self.loaded_from or now - self.last_full >= full_every)
+            if full:
+                start = since if self.loaded_from is None else min(since, self.loaded_from)
+                self.records = {key: dict(row, id=row.get('id', key)) for key, row in (query(start) or {}).items()}
+                self.loaded_from, self.last_full, self.last_incremental = start, now, now
+            elif now - self.last_incremental >= self.INCREMENTAL_S:
+                newest = max((row.get('timestamp_ms', 0) for row in self.records.values()), default=self.loaded_from)
+                start = max(self.loaded_from, newest - self.OVERLAP_MS)
+                for key, row in (query(start) or {}).items():
+                    self.records[key] = dict(row, id=row.get('id', key))
+                self.last_incremental = now
+            self.records = {k: r for k, r in self.records.items() if r.get('timestamp_ms', 0) >= floor}
+            rows = [r for r in self.records.values() if r.get('timestamp_ms', 0) >= since]
+        return sorted(rows, key=lambda r: (r.get('timestamp_ms', 0), r['id']), reverse=True)
+
+
+_LOCK = threading.Lock()
+_STORES = {}
+IMAGES = ImageCache(max_entries=64)
+
+
+def history(*key):
+    """Um HistoryStore por (projeto, nó, device), compartilhado entre as sessões do servidor."""
+    with _LOCK:
+        if key not in _STORES:
+            _STORES[key] = HistoryStore()
+        return _STORES[key]

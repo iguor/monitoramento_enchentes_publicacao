@@ -16,26 +16,24 @@ from firebase_sync import synchronize, status, prepare, Publisher
 
 class FirebaseQueueTests(unittest.TestCase):
     def test_analysis_preview_keeps_only_latest_four(self):
+        # Prévias por set na própria chave + resumo (sem transação no nó inteiro).
         from io import BytesIO
         from PIL import Image
+        from test_preview_summary import FakeDB
         buffer=BytesIO();Image.new('RGB',(256,256),(35,155,235)).save(buffer,format='PNG')
         image=base64.b64encode(buffer.getvalue()).decode()
         publisher=Publisher.__new__(Publisher)
-        publisher.db=Mock();publisher.bucket=None;publisher.app='app'
-        current={}
-        def transaction(update):
-            nonlocal current
-            current=update(current)
-            return current
-        publisher.db.reference.return_value.transaction.side_effect=transaction
+        publisher.db=FakeDB();publisher.bucket=None;publisher.app='app'
         for index in (4,1,3,2,5,0):
             publisher.publish_analysis(dict(device_id='pi-001',id=str(index),timestamp_ms=index),
                                        dict(image_base64=image,mask_base64=image,overlay_base64=image))
+        current=publisher.db.data['previews']['pi-001']
         self.assertEqual(set(current),{'2','3','4','5'})
         actual=Image.open(BytesIO(base64.b64decode(current['5']['mask_base64']))).convert('RGB')
         expected=Image.open(BytesIO(buffer.getvalue())).convert('RGB')
         self.assertEqual(actual.tobytes(),expected.tobytes())
-        self.assertEqual(publisher.db.reference.return_value.set.call_args.args[0]['images_location'],'rtdb_preview')
+        self.assertEqual(publisher.db.data['analises']['pi-001']['0']['images_location'],'rtdb_preview')
+        self.assertEqual(publisher.db.data['resumo']['pi-001']['ultima']['id'],'5')
 
     def test_cloud_controls_apply_and_heartbeat_keeps_updating(self):
         with tempfile.TemporaryDirectory() as tmp:

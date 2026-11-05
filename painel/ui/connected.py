@@ -133,6 +133,9 @@ def device_status(client):
     st.caption("Fila e parâmetros observados em " + timestamp(pd.Timestamp(beat["sampled_at"])) + ". Durante um envio longo, esses valores podem ainda refletir o início do ciclo.")
 
 
+PERIODS = {"Últimas 6 horas": 6, "Últimas 24 horas": 24, "Últimos 3 dias": 72, "Últimos 7 dias": 168}
+
+
 @st.fragment(run_every="10s")
 def live_data(page, client, backend, token):
     # Trata erros dentro do fragmento, inclusive nas execuções do temporizador.
@@ -156,8 +159,21 @@ def render_data(page, client, backend, token):
     if page == "Informações do Dispositivo":
         st.caption("O estado da câmera refere-se à última tentativa. O sinal de atividade confirma comunicação, não sucesso na coleta.")
         return
-    data = client.readings()
-    analyses = client.analyses()
+    if page == 'Home' and client.endpoint.startswith('firebase://'):
+        # A cada 10 s só o resumo (~1 KB) e o dispositivo; imagens ficam em cache por id.
+        summary = client.summary()
+        if isinstance(summary, dict) and summary.get('ultima'):
+            from ui.cloud_analyses import summary_home
+            summary_home(client, summary)
+        else:
+            st.info('Aguardando dados: o sincronizador da Raspberry ainda não publicou o resumo da última análise.')
+        return
+    choice = st.selectbox('Período', list(PERIODS), index=1, key='periodo_'+page)
+    since = pd.Timestamp.now(tz='UTC') - pd.Timedelta(hours=PERIODS[choice])
+    since_ms = int(since.timestamp()*1000)
+    # Só o período escolhido, com leitura incremental (no Firebase) em vez de 1.000 registros fixos.
+    data = client.readings(since_ms=since_ms)
+    analyses = client.analyses(since_ms=since_ms)
     raspberry_analyses=[row for row in analyses if row.get('processing_site') == 'raspberry']
     if raspberry_analyses:
         analyses=raspberry_analyses
@@ -216,10 +232,8 @@ def render_data(page, client, backend, token):
             st.caption('Modelo: ' + last['analysis']['model_sha256'][:16])
         st.caption('Retenção local do coletor: 10 dias para imagens com envio confirmado.')
     elif page == "Dashboard":
-        periods = {"Últimas 6 horas":6, "Últimas 24 horas":24, "Últimos 3 dias":72, "Últimos 7 dias":168}
-        choice = st.selectbox("Intervalo de tempo", list(periods), index=1)
         now = pd.Timestamp.now(tz="UTC")
-        selected = frame[(frame.timestamp >= now-pd.Timedelta(hours=periods[choice])) & (frame.timestamp <= now)]
+        selected = frame[(frame.timestamp >= since) & (frame.timestamp <= now)]
         if selected.empty:
             st.info("Nenhuma medição no período selecionado.")
             return

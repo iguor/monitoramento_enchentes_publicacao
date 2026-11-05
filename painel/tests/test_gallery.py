@@ -176,10 +176,10 @@ class GalleryPageTests(unittest.TestCase):
         app = self.open(total=1)
         self.client.heartbeat.return_value = dict(heartbeat=None, active=False)
         self.client.readings.return_value = dict(readings=[])
-        self.client.analyses.return_value = [dict(id='a1', timestamp=datetime.now(timezone.utc).isoformat(), source_name='Webcam USB Logitech C270',
-                                                  acquisition='camera', processing_site='raspberry', water_fraction=.36, inference_ms=6100,
-                                                  calibrated=False, reason='', model_name='unet_iarah_resnet_final.tflite',
-                                                  model_sha256='9f70282ac01183f0db2fe14307ea94fa7e129286fa1182ddff5310dec988be4f')]
+        self.client.summary.return_value = dict(previews={'a1': 1_762_000_000_000}, ultima=dict(
+            id='a1', timestamp_ms=1_762_000_000_000, source_name='Webcam USB Logitech C270', acquisition='camera',
+            water_fraction=.36, inference_ms=6100, calibrated=False, reason='', model_name='unet_iarah_resnet_final.tflite',
+            model_sha256='9f70282ac01183f0db2fe14307ea94fa7e129286fa1182ddff5310dec988be4f'))
         self.client.analysis_image.return_value = base64.b64decode(thumbnail())
         app.sidebar.radio[0].set_value('Home').run()
         self.assertFalse(app.exception)

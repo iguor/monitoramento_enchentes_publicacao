@@ -32,6 +32,7 @@ class PrototypePortTests(unittest.TestCase):
         client.readings.return_value={'readings':[]}
         client.analyses.return_value=[record]
         client.analysis_image.return_value=base64.b64decode(result['image_base64'])
+        client.summary.return_value=dict(ultima=dict(record,timestamp_ms=1_762_000_000_000),previews={record['id']:1_762_000_000_000})
         with patch('services.prototype_backend.CloudReader'),patch('services.firebase_client.FirebaseClient',return_value=client),patch.dict(os.environ,{'MONITORAMENTO_AUTH':'prototype','MONITORAMENTO_FONTE':'firebase'}):
             app=AppTest.from_file(str(ROOT/'cloud_app.py'),default_timeout=30).run()
             self.assertFalse(app.sidebar.radio)
@@ -50,9 +51,10 @@ class PrototypePortTests(unittest.TestCase):
         client=FirebaseClient.__new__(FirebaseClient)
         client.device='pi-001';client.token='session';client.backend=Mock()
         encoded=sample()['mask_base64']
-        client.backend.db.reference.return_value.get.return_value={'mask_base64':encoded}
+        client.backend.db.reference.return_value.get.return_value=encoded  # previews/{device}/{id}/mask_base64
         self.assertEqual(client.analysis_image('sample','mask_base64'),base64.b64decode(encoded))
         client.backend.current_user.assert_called_with('session')
+        client.backend.db.reference.assert_called_with('previews/pi-001/sample/mask_base64',app=client.backend.app)
         client.backend.current_user.side_effect=PermissionError('closed')
         with self.assertRaises(PermissionError):client.analysis_image('sample','mask_base64')
 

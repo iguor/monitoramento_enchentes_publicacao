@@ -27,7 +27,7 @@ Fase atual (31/10/2026): preparação do teste de campo de 7 dias, conforme o do
 
 ## Ambientes Python (Windows)
 
-- `.venv`: painel e testes. Suítes: `.venv\Scripts\python.exe deploy\verificar.py` (102 testes; 2 pulados exigem o runtime de IA).
+- `.venv`: painel e testes. Suítes: `.venv\Scripts\python.exe deploy\verificar.py` (127 testes; 2 pulados exigem o runtime de IA).
 - `.venv-otimizar`: TensorFlow 2.20, Keras 3.15, `ai_edge_litert`. Scripts de IA: `ia\validar_modelo.py`, `ia\converter_keras.py`, `ia\avaliar_modelo_final.py`.
 - `ia\.venv`: Python 3.12 (histórico).
 - O Python do sistema não tem as bibliotecas do projeto.

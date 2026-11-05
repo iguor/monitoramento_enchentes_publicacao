@@ -80,6 +80,68 @@ def render(page,client,records,backend,token):
             st.info('As análises sem calibração física não geram alertas de nível.')
 
 
+def summary_home(client, summary):
+    """Home a partir do resumo leve (resumo/{device}); imagens só baixam quando chega análise nova (cache por id)."""
+    latest = summary['ultima']
+    previews = sorted((summary.get('previews') or {}).items(), key=lambda item: (item[1], item[0]), reverse=True)
+    previous = [(name, ms) for name, ms in previews if name != latest.get('id')][:3]
+    try:
+        report = client.heartbeat()
+    except (ConnectionError, OSError, ValueError):
+        report = {}
+    beat = report.get('heartbeat') or {}
+    when = pd.Timestamp(latest['timestamp_ms'], unit='ms', tz='UTC') if latest.get('timestamp_ms') else latest.get('timestamp')
+    gallery, status = st.columns([3, 2], gap='large')
+    with gallery:
+        with st.container(border=True):
+            st.subheader('Última imagem')
+            source = 'Captura da câmera' if latest.get('acquisition') == 'camera' else 'Imagem de teste · análise da IA'
+            st.caption(timestamp(when)+' · '+source)
+            try:
+                st.image(client.analysis_image(latest['id'], 'overlay_base64'),
+                         caption='Imagem com a segmentação da IA', width='stretch')
+            except OSError:
+                st.warning('Sobreposição indisponível.')
+            if previous:
+                st.caption('Imagens anteriores')
+                for col, (name, ms) in zip(st.columns(3), previous):
+                    with col:
+                        moment = timestamp(pd.Timestamp(ms, unit='ms', tz='UTC'))
+                        try:
+                            st.image(client.analysis_image(name), width='stretch')
+                            st.caption(moment)
+                        except OSError:
+                            st.caption('Imagem indisponível · '+moment)
+        if st.toggle('Ver imagem original e máscaras por classe', key='home_layers'):
+            latest_image(client, dict(latest, timestamp=when, source_name=latest.get('source_name', '')))
+    with status:
+        with st.container(border=True):
+            st.subheader('Processamento das imagens')
+            a, b = st.columns(2)
+            water = latest.get('water_fraction')
+            a.metric('Água segmentada', 'Não informado' if water is None else f'{water*100:.1f}%')
+            inference = latest.get('inference_ms')
+            b.metric('Última inferência', 'Não informado' if inference is None else f'{inference / 1000:.2f} s')
+            model_name = latest.get('model_name')
+            st.caption('Modelo: ' + (f'{model_name} · ' if model_name else '') + str(latest.get('model_sha256') or '')[:16])
+            if latest.get('imagem_inadequada'):
+                st.warning('Qualidade da imagem: ' + (latest.get('motivo') or 'inadequada'))
+            pending = beat.get('analysis_pending')
+            st.metric('Pendentes de envio', 'Não informado' if pending is None else pending)
+            st.caption('Resumo da última análise publicada. Histórico em Dashboard e Logs.')
+        with st.container(border=True):
+            st.subheader('Status do dispositivo')
+            if report.get('active'):
+                st.success('Coletor conectado')
+            else:
+                st.warning('Sem contato recente do coletor')
+            st.caption('Dados recebidos do Firebase')
+            limit = beat.get('critical_level_cm')
+            st.metric('Limite de alerta configurado', 'Não informado' if limit is None else f'{limit:g} cm')
+            st.metric('Calibração', 'Configurada' if latest.get('calibrated') else 'Aguardando calibração')
+            st.caption('Hardware e armazenamento em Informações do Dispositivo.')
+
+
 def home(client, frame):
     """Galeria à esquerda e dois resumos à direita, como no wireframe."""
     latest = frame.iloc[0]

@@ -50,6 +50,9 @@ class CloudAnalysesTests(unittest.TestCase):
                                           water_fraction=.25,inference_ms=500,calibrated=False,
                                           model_sha256='a'*64,reason='Calibração ausente')]
         client.analysis_image.return_value=base64.b64decode(result['image_base64'])
+        client.summary.return_value=dict(ultima=dict(id=result['id'],timestamp=result['timestamp'],timestamp_ms=1_762_000_000_000,
+                                                    source_name='predicao_1.png',water_fraction=.25,inference_ms=500,calibrated=False,
+                                                    model_sha256='a'*64,reason='Calibração ausente'),previews={result['id']:1_762_000_000_000})
         with patch.dict(os.environ,{'MONITORAMENTO_AUTH':'firebase','MONITORAMENTO_FONTE':'firebase'}),patch('services.firebase_backend.FirebaseBackend',return_value=MockBackend(generate_data=False)),patch('services.firebase_client.FirebaseClient',return_value=client):
             app=AppTest.from_file(str(ROOT/'app.py'),default_timeout=30).run()
             app.text_input[0].set_value('adm@demo.com');app.text_input[1].set_value('Adm@12345')

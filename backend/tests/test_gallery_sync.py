@@ -72,31 +72,31 @@ class GalleryThumbnailTests(unittest.TestCase):
 
 class GalleryPublishTests(unittest.TestCase):
     def publish(self, acquisition):
+        from test_preview_summary import FakeDB
         publisher = Publisher.__new__(Publisher)
-        publisher.db = Mock()
+        publisher.db = FakeDB()
         publisher.bucket = None
         publisher.app = 'app'
-        publisher.db.reference.return_value.transaction.side_effect = lambda update: update({})
         image = png_base64(scene())
         publisher.publish_analysis(metadata(acquisition), dict(image_base64=image, mask_base64=image, overlay_base64=image))
-        writes = {call.args[0]: None for call in publisher.db.reference.call_args_list}
-        sets = [call.args[0] for call in publisher.db.reference.return_value.set.call_args_list]
-        return list(writes), sets
+        paths = [path for op, path, _ in publisher.db.log if op == 'set']
+        return publisher.db.data, paths
 
     def test_camera_writes_gallery_key_and_time_index(self):
-        paths, sets = self.publish('camera')
-        self.assertIn('galeria/pi-001/abc123', paths)
-        self.assertIn('galeria_tempos/pi-001/abc123', paths)
-        self.assertIn(1_762_100_000_000, sets)  # índice leve: só o horário
-        gallery = next(value for value in sets if isinstance(value, dict) and 'thumbnail_base64' in value)
+        data, paths = self.publish('camera')
+        gallery = data['galeria']['pi-001']['abc123']
+        self.assertEqual(data['galeria_tempos']['pi-001']['abc123'], 1_762_100_000_000)  # índice leve: só o horário
         self.assertLessEqual(len(gallery['thumbnail_base64']), 20_000)
-        self.assertEqual(sets[-1]['images_location'], 'rtdb_preview')  # registro da análise continua por último
-        self.assertEqual(paths.count('previews/pi-001'), 1)  # prévias continuam iguais
+        self.assertEqual(gallery['model_sha256'], '9f70282ac01183f0')
+        self.assertEqual(data['analises']['pi-001']['abc123']['images_location'], 'rtdb_preview')
+        self.assertIn('abc123', data['previews']['pi-001'])  # prévias continuam
+        self.assertLess(paths.index('galeria/pi-001/abc123'), paths.index('resumo/pi-001'))
 
     def test_test_images_do_not_enter_gallery(self):
-        paths, sets = self.publish('images')
+        data, paths = self.publish('images')
+        self.assertNotIn('galeria', data)
+        self.assertNotIn('galeria_tempos', data)
         self.assertFalse(any(path.startswith('galeria') for path in paths))
-        self.assertFalse(any(isinstance(value, dict) and 'thumbnail_base64' in value for value in sets))
 
 
 if __name__ == '__main__':

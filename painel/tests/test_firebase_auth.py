@@ -74,7 +74,8 @@ class FirebaseAuthTests(unittest.TestCase):
             self.assertEqual(len(app.sidebar.selectbox),0)
             self.assertEqual(app.session_state['data_source'],'Firebase')
             self.assertEqual(len(app.sidebar.radio[0].options),5)
-            client.readings.assert_called()
+            client.summary.assert_called()  # Home do Firebase lê só o resumo leve
+            client.analyses.assert_not_called()
             local.assert_not_called()
 
     def test_unavailable_firebase_login_never_falls_back_to_local(self):

@@ -2,6 +2,7 @@
 import base64
 from contextlib import closing
 from datetime import datetime, timezone
+import os
 from pathlib import Path
 import sqlite3
 import sys
@@ -11,6 +12,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2]/'backend'))
 from firebase_support import identifier
 from firebase_sync import Publisher
 from server import validate as validate_reading
+
+TRAFFIC = {}  # bytes por categoria quando IARAH_MEDIR_TRAFEGO=1 (medição de consumo)
 
 
 class FirebaseClient:
@@ -31,24 +34,45 @@ class FirebaseClient:
         except Exception:
             raise ConnectionError('Não foi possível consultar o Firebase') from None
 
-    def readings(self):
-        try:
-            rows = self._reference('medicoes/'+self.device).order_by_child('timestamp_ms').limit_to_last(10001).get() or {}
-            values = sorted(rows.values(), key=lambda r:r['timestamp'], reverse=True)
-            return dict(readings=values[:10000], truncated=len(values)>10000)
-        except PermissionError:
-            raise
-        except Exception:
-            raise ConnectionError('Não foi possível carregar as medições do Firebase') from None
+    def _measured(self, value, category):
+        """Contador de bytes baixados (tamanho do JSON), ligado só com IARAH_MEDIR_TRAFEGO=1."""
+        if os.environ.get('IARAH_MEDIR_TRAFEGO') == '1':
+            import json
+            TRAFFIC[category] = TRAFFIC.get(category, 0) + len(json.dumps(value, separators=(',', ':'), ensure_ascii=False).encode())
+        return value
 
-    def analyses(self):
+    def _history(self, node, since_ms, message):
+        from services.cache import history, DAY_MS
+        if since_ms is None:
+            since_ms = int(datetime.now(timezone.utc).timestamp()*1000) - DAY_MS
+        self.backend.current_user(self.token)  # a sessão é conferida antes de entregar o cache compartilhado
+        def query(start):
+            rows = self._reference(f'{node}/{self.device}').order_by_child('timestamp_ms').start_at(start).get() or {}
+            return self._measured(rows, node)
         try:
-            rows=self._reference('analises/'+self.device).order_by_child('timestamp_ms').limit_to_last(1000).get() or {}
-            return sorted(rows.values(),key=lambda row:row['timestamp'],reverse=True)
+            return history(self.backend.settings.project_id, node, self.device).fetch(query, since_ms)
         except PermissionError:
             raise
         except Exception:
-            raise ConnectionError('Não foi possível consultar as análises Firebase') from None
+            raise ConnectionError(message) from None
+
+    def readings(self, since_ms=None):
+        """Medições do período (padrão: 24 h), com leitura incremental e cache compartilhado."""
+        rows = self._history('medicoes', since_ms, 'Não foi possível carregar as medições do Firebase')
+        return dict(readings=rows, truncated=False)
+
+    def analyses(self, since_ms=None):
+        """Análises do período (padrão: 24 h), com leitura incremental e cache compartilhado."""
+        return self._history('analises', since_ms, 'Não foi possível consultar as análises Firebase')
+
+    def summary(self):
+        """Resumo leve (resumo/{device}): última análise e ids das 4 prévias. None se ainda não existir."""
+        try:
+            return self._measured(self._reference('resumo/'+self.device).get(), 'resumo')
+        except PermissionError:
+            raise
+        except Exception:
+            raise ConnectionError('Não foi possível consultar o resumo no Firebase') from None
 
     GALLERY_PAGE = 24
 
@@ -87,9 +111,18 @@ class FirebaseClient:
         identifier(name)
         if kind not in ('image_base64','mask_base64','overlay_base64'):
             raise ValueError('Imagem inválida')
-        preview=self._get('previews/'+self.device+'/'+name)
-        if preview and kind in preview:
-            return base64.b64decode(preview[kind],validate=True)
+        from services.cache import IMAGES
+        self.backend.current_user(self.token)
+        key = (self.backend.settings.project_id, self.device, name, kind)
+        cached = IMAGES.get(key)
+        if cached is not None:
+            return cached  # a imagem de uma análise não muda depois de gravada
+        # Só o campo pedido (~7 a 10 KB), e não a prévia inteira (~21 KB).
+        content = self._measured(self._get(f'previews/{self.device}/{name}/{kind}'), 'previews')
+        if content:
+            data = base64.b64decode(content, validate=True)
+            IMAGES.put(key, data)
+            return data
         metadata=self._get('analises/'+self.device+'/'+name)
         if not metadata:
             raise OSError('Análise inexistente')

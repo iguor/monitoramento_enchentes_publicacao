@@ -54,15 +54,27 @@ class Publisher:
         self.db = db
         self.bucket = storage.bucket(app=self.app) if self.settings.storage_bucket else None
 
+    PREVIEWS_KEPT = 4
+    SUMMARY_FIELDS = ('id','timestamp','timestamp_ms','acquisition','source_name','water_fraction','inference_ms',
+                      'model_name','model_sha256','calibrated','reason')
+
+    def _ref(self, path):
+        return self.db.reference(path,app=self.app)
+
+    def summary_of(self, metadata):
+        """Última análise em poucos campos, para o painel atualizar a cada 10 s sem ler o histórico."""
+        item={key:metadata[key] for key in self.SUMMARY_FIELDS if metadata.get(key) is not None}
+        quality=metadata.get('quality') or {}
+        item.update(imagem_inadequada=bool(quality.get('imagem_inadequada',False)),motivo=quality.get('motivo',''))
+        return item
+
     def publish_analysis(self, metadata, result):
         from segmentation_media import previews
+        device,name=metadata['device_id'],metadata['id']
         record=dict(metadata)
         preview=dict(previews(result),timestamp_ms=metadata['timestamp_ms'])
-        def keep_latest(current):
-            values=dict(current or {})
-            values[metadata['id']]=preview
-            return dict(sorted(values.items(),key=lambda item:(item[1]['timestamp_ms'],item[0]))[-4:])
-        self.db.reference('previews/'+metadata['device_id'],app=self.app).transaction(keep_latest)
+        # (a) Prévia nova primeiro, com set na própria chave: sem transação no nó (antes baixava ~85 KB por análise).
+        self._ref(f'previews/{device}/{name}').set(preview)
         record['images_location']='rtdb_preview'
         # Galeria: uma miniatura por captura da câmera, gravada na chave da análise (sem transação no nó).
         # galeria_tempos guarda só o horário, para contar o período sem baixar as miniaturas.
@@ -77,6 +89,42 @@ class Publisher:
                 self.bucket.blob(prefix+suffix).upload_from_string(base64.b64decode(result[field]),content_type='image/png',timeout=15,retry=None)
             record['images_location']='firebase_storage'
         self.db.reference(f"analises/{metadata['device_id']}/{metadata['id']}",app=self.app).set(record)
+        # (b) Resumo: última análise e as 4 prévias mantidas. Uma análise atrasada (mais antiga) não vira "última".
+        current=self._ref('resumo/'+device).get() or {}
+        kept=dict(current.get('previews') or {})
+        kept[name]=metadata['timestamp_ms']
+        ordered=sorted(kept.items(),key=lambda item:(item[1],item[0]))
+        kept=dict(ordered[-self.PREVIEWS_KEPT:])
+        latest=current.get('ultima') or {}
+        if not latest or (metadata['timestamp_ms'],name) >= (latest.get('timestamp_ms',0),latest.get('id','')):
+            latest=self.summary_of(metadata)
+        self._ref('resumo/'+device).set(dict(ultima=latest,previews=kept,atualizado_em=datetime.now(timezone.utc).isoformat()))
+        # (c) Só depois apaga as prévias que saíram: o painel nunca aponta para uma prévia inexistente.
+        for old,_ in ordered[:-self.PREVIEWS_KEPT]:
+            self._ref(f'previews/{device}/{old}').delete()
+
+    def reconcile_previews(self, device):
+        """Na inicialização: deixa previews/{device} com no máximo 4 itens, todos listados no resumo.
+        Usa leitura rasa (só as chaves); só baixa as prévias se o resumo ainda não existir."""
+        keys=set((self._ref('previews/'+device).get(shallow=True) or {}).keys())
+        summary=self._ref('resumo/'+device).get()
+        created=False
+        if not summary:
+            if not keys:
+                return dict(removidas=0,resumo='ausente')
+            created=True
+            items=self._ref('previews/'+device).get() or {}
+            ordered=sorted(((k,v.get('timestamp_ms',0)) for k,v in items.items()),key=lambda item:(item[1],item[0]))
+            kept=dict(ordered[-self.PREVIEWS_KEPT:])
+            newest=ordered[-1][0]
+            metadata=self._ref(f'analises/{device}/{newest}').get() or dict(id=newest,timestamp_ms=kept[newest])
+            summary=dict(ultima=self.summary_of(dict(metadata,id=newest)),previews=kept,atualizado_em=datetime.now(timezone.utc).isoformat())
+            self._ref('resumo/'+device).set(summary)
+        kept=set((summary.get('previews') or {}).keys())
+        extra=sorted(keys-kept)
+        for name in extra:
+            self._ref(f'previews/{device}/{name}').delete()
+        return dict(removidas=len(extra),resumo='criado' if created else 'existente')
 
     def publish(self, metadata, image):
         device, identifier = metadata['device_id'], metadata['id']
@@ -170,12 +218,16 @@ if __name__ == '__main__':
     stop = threading.Event()
     for sig in (signal.SIGINT, signal.SIGTERM):
         signal.signal(sig, lambda *_: stop.set())
+    reconciled = False
     while not stop.is_set():
         try:
             publisher.controls(args.database, args.config)
             import analysis_store
             from config_store import ConfigStore
             device=ConfigStore(args.config,args.database.parent/'control-token.txt').public()['device_id']
+            if not reconciled:
+                logging.info('Prévias reconciliadas: %s', json.dumps(publisher.reconcile_previews(device)))
+                reconciled = True
             analyses=analysis_store.synchronize(publisher.settings.project_id,device,publisher,args.analysis_database)
             print(json.dumps(dict(enviados=synchronize(args.database, publisher),analises_enviadas=analyses['enviados'],analises_pendentes=analyses['pendentes'], **status(args.database))), flush=True)
         except Exception as exc:

@@ -122,3 +122,40 @@ Suíte completa (`deploy/verificar.py`) em 18/10/2026: 71 testes, todos aprovado
   - **Download por página:** até 25 registros x 15,8 KB ≈ 396 KB, mais a contagem do dia (até 720 x 50 B ≈ 36 KB) na primeira consulta do filtro: cerca de 0,43 MB. Com 10 GB por mês, cerca de 23 mil páginas por mês. Abrir "Detalhes" não baixa nada de novo.
 - **Risco anterior, não alterado:** Home, Dashboard e Logs leem `analises/{device}` com `limitToLast(1000)` a cada 10 s. Os registros têm hoje 617 bytes em média (996 nos 30 mais recentes, com os metadados de captura), ou seja, 0,6 a 1 MB por atualização: cerca de 360 MB por hora com uma aba aberta, o que esgotaria os 10 GB do mês em cerca de 28 horas. Precisa ser revisto antes do teste de campo de 7 dias.
 - **Testes:** `backend/tests/test_gallery_sync.py` (miniatura, só câmera, gravação da chave e do índice) e `painel/tests/test_gallery.py` (paginação com RTDB simulado, horário de Brasília, AppTest da Galeria para ADM e visitante, detalhes sem novo download, Informações do Dispositivo e modelo na Home). Contagem de páginas do menu atualizada em 4 testes (ADM 8, visitante 5). Suítes: 115 testes, 113 executados e 2 pulados.
+
+## Consumo de download do RTDB: painel e sincronizador (04 e 05/11/2026)
+
+Objetivo: menos de cerca de 50 MB por dia por aba aberta (cota do Spark: 10 GB de download por mês) e tráfego da Pi conhecido para dimensionar o modem 4G.
+
+- **Nós novos em relação à modelagem do TC1:** `galeria/{device}` e `galeria_tempos/{device}` (02/11, seção anterior) e `resumo/{device}` (esta seção). Os nós do TC1 continuam iguais; as chaves de `analises` seguem aleatórias, por isso a leitura incremental usa `timestamp_ms`, não a chave.
+- **Sincronizador (`backend/firebase_sync.py`):** a transação sobre `previews/{device}` (que baixava e regravava as 4 prévias a cada análise) foi retirada. Ordem nova por análise: (a) `set` de `previews/{device}/{id}`; galeria e índice (só câmera); registro em `analises`; (b) `get` de `resumo/{device}` (< 1 KB), junta as prévias por `timestamp_ms`, mantém as 4 mais novas e troca `ultima` só se a análise for a mais nova (uma análise atrasada da fila não volta a Home no tempo); `set` do resumo; (c) apaga as prévias que saíram. Se o processo cair entre (a) e (c), sobra no máximo uma prévia a mais. Na partida, `reconcile_previews` lê as chaves de `previews` com leitura rasa (`shallow`), cria o resumo se ele não existir e apaga as prévias que não estão nele.
+  - `resumo/{device}`: `ultima` (id, horário, aquisição, fonte, fração de água, inferência, modelo, SHA, calibração, motivo, imagem inadequada) + `previews` (id → `timestamp_ms` das 4 prévias) + `atualizado_em`.
+- **Painel:**
+  - Home na nuvem: lê só `resumo/{device}` a cada 10 s; as imagens vêm de `previews/{device}/{id}/{campo}`, um campo por vez, e ficam num cache LRU do servidor (64 itens), porque uma prévia não muda depois de gravada. Sem resumo, a Home mostra "Aguardando dados".
+  - Dashboard e Logs: seletor "Período" (6 h, 24 h, padrão, 3 dias e 7 dias). Histórico em `painel/services/cache.py`, compartilhado entre as abas do mesmo servidor: consulta incremental a cada 60 s dos últimos 10 min antes do registro mais novo (`orderByChild('timestamp_ms').startAt`), com deduplicação pelo id, para pegar itens que chegam atrasados; recarga completa a cada 1 h para períodos de até 24 h. **Desvio aprovado pelo Igor:** em 3 e 7 dias, a recarga completa é proporcional ao período (a cada 3 h e 7 h), para o custo diário ficar parecido com o de 24 h. Memória cortada em 7 dias.
+  - A sessão do usuário é conferida antes de qualquer leitura, mesmo quando o dado está no cache.
+- **Painel, antes e depois (por dia, uma aba aberta, tamanhos reais lidos do RTDB em 05/11/2026 03:26 UTC, `pi-001`):**
+
+  | Página | Antes | Depois |
+  |---|---|---|
+  | Home | 7.089 MB (801 KB a cada 10 s) | 27,2 MB |
+  | Dashboard | 6.318 MB | 12,5 MB |
+  | Logs | 6.354 MB | 12,5 MB |
+  | Informações do Dispositivo | 6 MB | 5,8 MB |
+
+  - Base: resumo 771 B, heartbeat 670 B, imagens novas por análise 20,4 KB, sobreposição de 10 min 7,2 KB, `analises` das últimas 24 h 87 KB (61 registros, 1,43 KB em média). Com 720 análises por dia, as 24 h passam a cerca de 1 MB e Dashboard e Logs ficam em cerca de 35 MB por dia. Abas a mais no mesmo servidor somam só o resumo e o heartbeat (cerca de 12,5 MB por dia), porque histórico e imagens são compartilhados.
+  - As contas do "depois" são estimativas a partir dos tamanhos reais e da frequência de leitura do código; o número de verdade é o do console: Realtime Database → Uso → Downloads, comparando um dia com uma aba aberta antes e depois do push.
+- **Pi: tráfego de rede do sincronizador em `wlan0`** (contadores do kernel, inclui TLS, HTTP e TCP; extrapolado para 24 h):
+
+  | Medição | Download | Upload | Total |
+  |---|---|---|---|
+  | Antes (02/11, 23:58 a 00:18 UTC, 20 min, 9 análises) | 159 MB/dia | 113 MB/dia | 272 MB/dia |
+  | Depois (05/11, 02:23 a 03:23 UTC, 60 min, 28 análises da câmera) | 17,2 MB/dia | 71,3 MB/dia | 88,5 MB/dia |
+  | Linha de base sem o sincronizador (05/11, 01:17 a 01:27 UTC, 10 min) | 3,4 MB/dia | 2,4 MB/dia | 5,8 MB/dia |
+  | Só o sincronizador, depois (depois − base) | 13,8 MB/dia | 68,9 MB/dia | 82,7 MB/dia |
+
+  - Cerca de 2,7 GB por mês no total da Pi. Para o 4G, um plano de 5 GB por mês deixa folga para reenvios e acesso remoto.
+  - Tamanho de cada gravação (JSON compacto, análise `7f1abc8d…`): análise 1.406 B; prévia 22.241 B (original 8.362, sobreposição 12.118, máscara 1.682); miniatura da galeria 11.065 B; índice `galeria_tempos` 13 B; resumo 771 B (lido e regravado). A cada 15 s, fora das análises: heartbeat 670 B e a transação de `configuracoes` (330 B lidos e regravados). Por análise sobem cerca de 35,5 KB de dados; o resto do upload medido é o laço de 15 s (cerca de 720 requisições por hora) e o custo de cabeçalhos e TLS de cada requisição.
+  - Ponto aberto (não alterado): espaçar o heartbeat e a transação de `configuracoes` reduziria a maior parte do upload restante.
+- **Na Pi (04/11/2026, 22:14):** pacote enviado com aprovação do Igor; `Prévias reconciliadas: {"removidas": 0, "resumo": "criado"}`; `previews/pi-001` com exatamente as 4 prévias do resumo.
+- **Testes:** `backend/tests/test_preview_summary.py` (RTDB simulado com registro de operações: ordem das gravações, sem transação, download < 2 KB por análise, análise atrasada, reconciliação com leitura rasa e sem resumo) e `painel/tests/test_cache.py` (cache de 60 s, sobreposição com item atrasado e deduplicação, recarga de 1 h, recarga proporcional em 7 dias, corte do período e de 7 dias, LRU). Ajustados para o resumo: `test_firebase_sync`, `test_gallery_sync`, `test_cloud_analyses`, `test_gallery`, `test_prototype_port` e `test_firebase_auth` (Home lê o resumo e não lê `analises`). Suítes: 127 testes, 125 executados e 2 pulados.
