@@ -60,9 +60,11 @@ def scheduled(config, store):
     global _next_check
     if time.monotonic() < _next_check:
         return
+    began = time.monotonic()
     try:
         report = maintain(config['runtime_dir'], store.db, apply=True)
-        logging.info("Retenção local: %s", json.dumps(report))
+        # A retenção roda dentro da espera entre capturas: a duração mostra se ela atrasou uma captura.
+        logging.info("Retenção local (%.1f s): %s", time.monotonic() - began, json.dumps(report))
         _next_check = time.monotonic() + 86400
     except (OSError, sqlite3.Error):
         logging.exception("Falha na retenção; nova tentativa em uma hora")

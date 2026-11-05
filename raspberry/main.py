@@ -21,21 +21,31 @@ from retention import scheduled as retention_check
 SYNC_INTERVAL_SECONDS = 15
 
 
-def wait_for_collection(config, store, path, interval_override, stop, heartbeat=None):
-    """Durante a espera de coleta, tenta sincronizar sem criar novas medições."""
-    finished = time.monotonic()
-    next_sync = finished + SYNC_INTERVAL_SECONDS
+def next_start(started, config):
+    """Próximo início: início do ciclo atual + intervalo atual, nunca antes de agora (sem rajada)."""
+    return max(started + config["interval_seconds"], time.monotonic())
+
+
+def wait_for_collection(config, store, path, interval_override, stop, heartbeat=None, started=None):
+    """Espera até o próximo início (agenda de início a início) e sincroniza durante a espera.
+
+    started: instante monotônico em que o ciclo atual começou (antes de collect()). O próximo
+    início é recalculado a cada volta com o intervalo atual, então uma troca de interval_seconds
+    pela configuração remota vale já na espera em curso (para menos ou para mais)."""
+    started = time.monotonic() if started is None else started
+    next_sync = time.monotonic() + SYNC_INTERVAL_SECONDS
     while not stop.is_set():
         retention_check(config, store)
         try:
             reload_controls(config, path, interval_override)
         except (OSError, ValueError):
             pass
-        remaining = config["interval_seconds"] - (time.monotonic() - finished)
+        remaining = started + config["interval_seconds"] - time.monotonic()
         if remaining <= 0:
             return
         if time.monotonic() >= next_sync:
             try:
+                # O orçamento nunca passa do tempo que falta até o próximo início.
                 sent = synchronize(config, store, budget_seconds=min(5, remaining), stop=stop)
                 if sent:
                     logging.info("Sincronização independente: %s registro(s) enviado(s)", sent)
@@ -44,9 +54,61 @@ def wait_for_collection(config, store, path, interval_override, stop, heartbeat=
             next_sync = time.monotonic() + SYNC_INTERVAL_SECONDS
         if heartbeat:
             heartbeat.update(config, store.summary()["envios_pendentes"])
-        remaining = config["interval_seconds"] - (time.monotonic() - finished)
+        remaining = started + config["interval_seconds"] - time.monotonic()
         if remaining > 0:
             stop.wait(min(2, remaining, max(0, next_sync-time.monotonic())))
+
+
+def run_cycles(config, store, path, interval_override, stop, heartbeat=None, once=False):
+    """Laço do coletor com agenda de início a início (TC1: capturas a cada 120 s).
+
+    O intervalo conta do início de um ciclo ao início do seguinte, com relógio monotônico
+    (sem alinhar ao relógio de parede, que o NTP pode saltar). Um ciclo mais longo que o
+    intervalo faz a próxima captura começar logo em seguida, sem recuperar as perdidas.
+    Devolve 1 se o modo --once falhar; senão 0."""
+    planned = time.monotonic()
+    while not stop.is_set():
+        try:
+            reload_controls(config, path, interval_override)
+        except (OSError, ValueError):
+            logging.warning("Configuração inválida ou indisponível; mantendo últimos valores válidos")
+        started = time.monotonic()  # antes de collect(): referência do próximo início
+        delay = started - planned
+        failed = False
+        try:
+            if heartbeat:
+                heartbeat.update(config, store.summary()["envios_pendentes"])
+            reading, alert = collect(config, store)
+            config["_last_error"] = ""
+            if reading is not None:
+                logging.info("Nível %.1f cm | imagem %s | novo alerta: %s", reading["nivel_cm"], reading["image_path"], alert)
+            budget = min(5, started + config["interval_seconds"] - time.monotonic())
+            sent = synchronize(config, store, budget_seconds=budget, stop=stop) if budget > 0 else 0
+            logging.info("Registros enviados: %s", sent)
+            if heartbeat:
+                heartbeat.update(config, store.summary()["envios_pendentes"])
+        except (OSError, sqlite3.Error, ValueError, RuntimeError, ImportError) as exc:
+            failed = True
+            config["_last_error"] = str(exc)[:300]
+            if heartbeat:
+                heartbeat.update(config, store.summary()["envios_pendentes"])
+            logging.exception("Falha no ciclo; nenhuma medição criada; nova tentativa no próximo início")
+            if once:
+                return 1
+        if once:
+            return 0
+        duration = time.monotonic() - started
+        planned = next_start(started, config)
+        logging.info("Ciclo%s | duração %.1f s | atraso %.1f s | intervalo %s s | próximo em %.1f s",
+                     " com falha" if failed else "", duration, delay, config["interval_seconds"], planned - time.monotonic())
+        if duration >= config["interval_seconds"]:
+            logging.warning("Ciclo de %.1f s passou do intervalo de %s s; próxima captura imediata, sem recuperar as perdidas",
+                            duration, config["interval_seconds"])
+        wait_for_collection(config, store, path, interval_override, stop, heartbeat, started=started)
+        # Previsto do próximo ciclo, com o intervalo vigente depois da espera (pode ter mudado nela);
+        # o atraso logado no ciclo seguinte é a diferença entre o início real e este previsto.
+        planned = max(started + config["interval_seconds"], started + duration)
+    return 0
 
 
 def reload_controls(config, path, interval_override=None):
@@ -165,31 +227,7 @@ def main():
             heartbeat = Heartbeat(Path(__file__).resolve().parents[1] / "backend/runtime/control-token.txt")
             heartbeat.update(config, store.summary()["envios_pendentes"])
             heartbeat.start()
-        while not stop.is_set():
-            try:
-                try:
-                    reload_controls(config, args.config, args.interval)
-                except (OSError, ValueError):
-                    logging.warning("Configuração inválida ou indisponível; mantendo últimos valores válidos")
-                if heartbeat:
-                    heartbeat.update(config, store.summary()["envios_pendentes"])
-                reading, alert = collect(config, store)
-                config["_last_error"] = ""
-                if reading is not None:
-                    logging.info("Nível %.1f cm | imagem %s | novo alerta: %s", reading["nivel_cm"], reading["image_path"], alert)
-                logging.info("Registros enviados: %s", synchronize(config, store, budget_seconds=5, stop=stop))
-                if heartbeat:
-                    heartbeat.update(config, store.summary()["envios_pendentes"])
-            except (OSError, sqlite3.Error, ValueError, RuntimeError, ImportError) as exc:
-                config["_last_error"] = str(exc)[:300]
-                if heartbeat:
-                    heartbeat.update(config, store.summary()["envios_pendentes"])
-                logging.exception("Falha no ciclo; nenhuma medição criada; nova tentativa após o intervalo")
-                if args.once:
-                    return 1
-            if args.once:
-                break
-            wait_for_collection(config, store, args.config, args.interval, stop, heartbeat)
+        return run_cycles(config, store, args.config, args.interval, stop, heartbeat, once=args.once)
     finally:
         if heartbeat:
             heartbeat.close()
