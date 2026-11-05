@@ -49,24 +49,9 @@ def validate(data):
     if not image.startswith(b"\x89PNG\r\n\x1a\n") or len(image) > 1_000_000:
         raise ValueError("Imagem PNG inválida ou muito grande")
     if data['source'] == 'ia':
-        details = data.get('analysis')
-        if not isinstance(details, dict) or details.get('valid') is not True:
-            raise ValueError('Análise inválida')
-        from ia.calibration import validate as validate_calibration
-        calibration = validate_calibration(details['calibration'])
-        if not calibration['enabled'] or details['nivel_cm'] != data['nivel_cm']:
-            raise ValueError('Calibração ou nível incompatível')
-        for key in ('inference_ms', 'waterline_px', 'water_fraction', 'surface_coverage'):
-            value = details[key]
-            if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value) or value < 0:
-                raise ValueError('Metadado inválido')
-        if not 0 <= details['waterline_px'] <= 255 or not 0 <= details['water_fraction'] <= 1 or not .6 <= details['surface_coverage'] <= 1:
-            raise ValueError('Superfície inválida')
-        expected = calibration['reference_level_cm'] + (calibration['reference_y']-details['waterline_px'])/calibration['pixels_per_cm']
-        if abs(expected - data['nivel_cm']) > .002:
-            raise ValueError('Nível diverge da calibração')
-        if not re.fullmatch(r'[a-f0-9]{64}', details.get('model_sha256', '')):
-            raise ValueError('Versão do modelo inválida')
+        # Mesma conferência da API na nuvem (api/), num módulo comum.
+        from contrato_medicao import conferir_analise
+        conferir_analise(data['nivel_cm'], data.get('analysis'))
         mask = base64.b64decode(data['mask_base64'], validate=True)
         if not mask.startswith(b'\x89PNG\r\n\x1a\n') or len(mask) > 200_000:
             raise ValueError('Máscara inválida')

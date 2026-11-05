@@ -1,0 +1,13 @@
+# Lista de PERMITIDOS para a imagem da API (docker build -f api/Dockerfile .).
+# Tudo fica de fora (runtime/ com credenciais, .venv*, modelos, dataset, ia/nathan, segredos do
+# Streamlit), menos a API e os módulos comuns. Manter igual ao .gcloudignore.
+*
+!api
+api/tests
+**/__pycache__
+**/*.pyc
+!firebase_support.py
+!regras_alerta.py
+!contrato_medicao.py
+!ia/__init__.py
+!ia/calibration.py

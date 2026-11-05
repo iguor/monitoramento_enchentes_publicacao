@@ -1,0 +1,15 @@
+# Lista de PERMITIDOS para o gcloud builds submit (que ignora o .dockerignore e, com este
+# arquivo presente, também o .gitignore). Mesma lista do .dockerignore.
+# Conferir antes de cada build: gcloud meta list-files-for-upload
+/*
+!/api/
+/api/tests/
+__pycache__/
+*.pyc
+!/firebase_support.py
+!/regras_alerta.py
+!/contrato_medicao.py
+!/ia/
+/ia/*
+!/ia/__init__.py
+!/ia/calibration.py

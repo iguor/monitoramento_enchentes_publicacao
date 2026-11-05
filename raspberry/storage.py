@@ -1,6 +1,11 @@
 """Medições, alertas e estado persistente da fila de envio."""
 import sqlite3
 import json
+from pathlib import Path
+import sys
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from regras_alerta import avaliar
 
 
 class Storage:
@@ -35,12 +40,9 @@ class Storage:
 
     def save(self, reading, hysteresis):
         cycle, active = self.state(reading["device_id"])
-        level, limit = reading["nivel_cm"], reading["critical_level_cm"]
-        triggered = not active and level >= limit
-        if triggered:
-            active = 1
-        elif level < limit - hysteresis:
-            active = 0
+        # Mesma regra da API na nuvem (regras_alerta.py, na raiz do repositório).
+        triggered, active = avaliar(reading["nivel_cm"], reading["critical_level_cm"], hysteresis, active)
+        limit = reading["critical_level_cm"]
         with self.db:
             self.db.execute("""INSERT INTO readings
                 (id,device_id,timestamp,nivel_cm,image_path,source,scenario,critical_level_cm)

@@ -1,0 +1,11 @@
+# gcloud builds submit --config api/cloudbuild.yaml --substitutions=_TAG=<commit> .
+# O Dockerfile fica em api/; o contexto é a raiz filtrada pelo .gcloudignore.
+steps:
+  - name: gcr.io/cloud-builders/docker
+    args: ['build', '-f', 'api/Dockerfile', '-t', 'us-central1-docker.pkg.dev/$PROJECT_ID/iarah/api:${_TAG}', '.']
+images:
+  - us-central1-docker.pkg.dev/$PROJECT_ID/iarah/api:${_TAG}
+substitutions:
+  _TAG: manual
+options:
+  logging: CLOUD_LOGGING_ONLY

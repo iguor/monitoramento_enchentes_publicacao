@@ -5,6 +5,7 @@ __pycache__/
 *.pyc
 ia/Masks_RGB_TCC/
 .venv-otimizar/
+.venv-api/
 
 # Ambientes, configurações locais e credenciais
 venv/

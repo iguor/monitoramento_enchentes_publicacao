@@ -1,0 +1,231 @@
+"""Regras de gravação da API na nuvem: o que entra em cada nó do RTDB e no bucket.
+
+Só biblioteca padrão: o teste de contrato (backend/tests/test_contrato_api.py) roda este módulo
+ao lado do Publisher da Pi e compara os nós gravados. Os nós existentes mantêm o formato de
+backend/firebase_sync.py; os campos novos são só acréscimos (recebido_em_ms, sha256_envio,
+original_sha256, imagem_url, timestamp_ms em alertas)."""
+from datetime import datetime, timezone
+import hashlib
+import json
+import time
+
+from regras_alerta import avaliar
+from api.notificacao import NotificadorNulo
+
+PREVIEWS_KEPT = 4
+SUMMARY_FIELDS = ('id', 'timestamp', 'timestamp_ms', 'acquisition', 'source_name', 'water_fraction', 'inference_ms',
+                  'model_name', 'model_sha256', 'calibrated', 'reason')
+
+
+class Conflito(ValueError):
+    """Mesmo id com conteúdo diferente (HTTP 409)."""
+
+
+class NaoEncontrado(LookupError):
+    """Recurso inexistente (HTTP 404)."""
+
+
+class Indisponivel(RuntimeError):
+    """Falta algo do lado do servidor que deve se resolver sozinho (HTTP 503; a Pi tenta de novo)."""
+
+
+class Invalido(ValueError):
+    """Conteúdo coerente na forma, mas recusado pela regra (HTTP 422)."""
+
+
+def resumo_de(metadados):
+    """Igual a Publisher.summary_of: a última análise em poucos campos, para a Home."""
+    item = {k: metadados[k] for k in SUMMARY_FIELDS if metadados.get(k) is not None}
+    qualidade = metadados.get('quality') or {}
+    item.update(imagem_inadequada=bool(qualidade.get('imagem_inadequada', False)), motivo=qualidade.get('motivo', ''))
+    return item
+
+
+def sha256_json(dados):
+    return hashlib.sha256(json.dumps(dados, sort_keys=True, separators=(',', ':'), ensure_ascii=False).encode()).hexdigest()
+
+
+def dia_utc(timestamp):
+    return datetime.fromisoformat(timestamp).astimezone(timezone.utc).strftime('%Y-%m-%d')
+
+
+class Servico:
+    def __init__(self, repositorio, notificador=None, relogio=time.time):
+        self.repo = repositorio
+        self.notificador = notificador or NotificadorNulo()
+        self.relogio = relogio
+
+    def agora_ms(self):
+        return int(self.relogio()*1000)
+
+    def agora_iso(self):
+        return datetime.fromtimestamp(self.relogio(), timezone.utc).isoformat()
+
+    # ---------- análises ----------
+
+    def receber_analise(self, dispositivo, dados):
+        """dados: {metadados, previa, galeria?, original_sha256?} já validados. Devolve (resposta, criada)."""
+        meta = dados['metadados']
+        nome, ts = meta['id'], meta['timestamp_ms']
+        sha = sha256_json(dados)
+        caminho = f'analises/{dispositivo}/{nome}'
+        atual = self.repo.ler(caminho)
+        if atual is not None:
+            # Já gravada (por este caminho ou pelo sincronizador direto, que não tem sha256_envio).
+            if atual.get('sha256_envio', sha) != sha:
+                raise Conflito('Identificador já usado para outro conteúdo')
+            return dict(id=nome, device_id=dispositivo, duplicada=True,
+                        recebido_em_ms=atual.get('recebido_em_ms')), False
+        # Ordem: prévia, galeria, resumo, limpeza das prévias e, por último, o registro em analises,
+        # que marca a análise como concluída. Uma queda no meio é refeita inteira no reenvio.
+        self.repo.gravar(f'previews/{dispositivo}/{nome}', dict(dados['previa'], timestamp_ms=ts))
+        galeria = dados.get('galeria')
+        if meta.get('acquisition') == 'camera' and galeria:
+            qualidade = meta.get('quality') or {}
+            entrada = dict(timestamp_ms=ts, acquisition='camera', source_name=meta.get('source_name', ''),
+                           water_fraction=meta.get('water_fraction'), model_name=meta.get('model_name', ''),
+                           model_sha256=str(meta.get('model_sha256', ''))[:16],
+                           imagem_inadequada=bool(qualidade.get('imagem_inadequada', False)), motivo=qualidade.get('motivo', ''),
+                           thumbnail_base64=galeria['thumbnail_base64'], thumbnail_quality=galeria['thumbnail_quality'])
+            self.repo.gravar(f'galeria/{dispositivo}/{nome}', entrada)
+            self.repo.gravar(f'galeria_tempos/{dispositivo}/{nome}', ts)
+        saem = []
+
+        def juntar(atual_resumo):
+            atual_resumo = atual_resumo or {}
+            mantidas = dict(atual_resumo.get('previews') or {})
+            mantidas[nome] = ts
+            ordem = sorted(mantidas.items(), key=lambda item: (item[1], item[0]))
+            saem[:] = [chave for chave, _ in ordem[:-PREVIEWS_KEPT]]
+            ultima = atual_resumo.get('ultima') or {}
+            # Uma análise atrasada da fila não volta a Home no tempo.
+            if not ultima or (ts, nome) >= (ultima.get('timestamp_ms', 0), ultima.get('id', '')):
+                ultima = resumo_de(meta)
+            return dict(ultima=ultima, previews=dict(ordem[-PREVIEWS_KEPT:]), atualizado_em=self.agora_iso())
+
+        self.repo.transacao(f'resumo/{dispositivo}', juntar)
+        for antiga in saem:
+            self.repo.apagar(f'previews/{dispositivo}/{antiga}')
+        registro = dict(meta, images_location='rtdb_preview', recebido_em_ms=self.agora_ms(), sha256_envio=sha)
+        if dados.get('original_sha256'):
+            registro['original_sha256'] = dados['original_sha256']
+        self.repo.gravar(caminho, registro)
+        return dict(id=nome, device_id=dispositivo, duplicada=False, recebido_em_ms=registro['recebido_em_ms']), True
+
+    def receber_original(self, dispositivo, nome, conteudo):
+        """JPEG da captura em originais/{d}/{AAAA-MM-DD UTC}/{id}.jpg. Devolve (resposta, criado)."""
+        if not self.repo.bucket:
+            raise Indisponivel('Bucket do Storage não configurado nesta API')
+        registro = self.repo.ler(f'analises/{dispositivo}/{nome}')
+        if registro is None:
+            raise NaoEncontrado('Análise inexistente; envie a análise antes do original')
+        esperado = registro.get('original_sha256')
+        if not esperado:
+            raise Invalido('A análise não declarou original_sha256')
+        if hashlib.sha256(conteudo).hexdigest() != esperado:
+            raise Invalido('SHA-256 do original diferente do declarado na análise')
+        objeto = f"originais/{dispositivo}/{dia_utc(registro['timestamp'])}/{nome}.jpg"
+        criado = self.repo.criar_objeto(objeto, conteudo, 'image/jpeg')
+        url = f'gs://{self.repo.bucket}/{objeto}'
+        self.repo.atualizar(f'analises/{dispositivo}/{nome}', dict(imagem_url=url))
+        # images_location não muda: com 'firebase_storage' o painel procuraria analises/{d}/{id}.png no bucket.
+        if self.repo.ler(f'medicoes/{dispositivo}/{nome}/id') is not None:
+            self.repo.atualizar(f'medicoes/{dispositivo}/{nome}', dict(imagem_url=url))
+        return dict(id=nome, imagem_url=url, ja_existia=not criado), criado
+
+    # ---------- medições e alertas ----------
+
+    def receber_medicao(self, dispositivo, dados):
+        """Medição calibrada (formato de Publisher.publish). A API é a fonte única de alertas/."""
+        nome = dados['id']
+        sha = sha256_json(dados)
+        caminho = f'medicoes/{dispositivo}/{nome}'
+        atual = self.repo.ler(caminho)
+        if atual is not None:
+            if atual.get('sha256_envio', sha) != sha:
+                raise Conflito('Identificador já usado para outro conteúdo')
+            return dict(id=nome, device_id=dispositivo, duplicada=True, alerta=bool(self.repo.ler(f'alertas/{dispositivo}/{nome}/id'))), False
+        config = self.repo.ler(f'configuracoes/{dispositivo}')
+        if not config or 'hysteresis_cm' not in config:
+            raise Indisponivel('Configuração do dispositivo ainda não semeada')
+        ts = int(datetime.fromisoformat(dados['timestamp']).timestamp()*1000)
+        nivel, limite = dados['nivel_cm'], dados['critical_level_cm']
+        decisao = {}
+
+        def avaliar_estado(estado):
+            estado = estado or {}
+            if estado.get('medicao_id') == nome:          # reenvio depois de queda: mesma decisão
+                decisao.update(disparou=bool(estado.get('disparou')), fora_de_ordem=False)
+                return estado
+            if ts < estado.get('timestamp_ms', 0):       # mais antiga que o estado: não mexe no alerta
+                decisao.update(disparou=False, fora_de_ordem=True)
+                return estado
+            disparou, ativo = avaliar(nivel, limite, config['hysteresis_cm'], estado.get('ativo', 0))
+            decisao.update(disparou=disparou, fora_de_ordem=False)
+            return dict(ativo=ativo, timestamp_ms=ts, medicao_id=nome, disparou=disparou)
+
+        self.repo.transacao(f'estado_alerta/{dispositivo}', avaliar_estado)
+        analysis = dados.get('analysis', {})
+        url = self.repo.ler(f'analises/{dispositivo}/{nome}/imagem_url')
+        # images_location como no sincronizador direto sem bucket: a imagem da medição fica na API local da Pi.
+        registro = dict(dados, timestamp_ms=ts, nivel_m=nivel/100, limite_ultrapassado=nivel >= limite,
+                        images_location='local_api', recebido_em_ms=self.agora_ms(), sha256_envio=sha)
+        if url:
+            registro['imagem_url'] = url
+        registro['metadados'] = dict(id_medicao=nome, tempo_inferencia_ms=analysis.get('inference_ms'),
+                                     temperatura_cpu=dados.get('cpu_temperature_c'),
+                                     condicao_luminosidade=dados.get('lighting_condition'), origem=dados.get('source'))
+        gravacoes = {}
+        if decisao['disparou']:
+            alerta = dict(id=nome, id_medicao=nome, nivel_cm=nivel, timestamp_alerta=dados['timestamp'],
+                          timestamp=dados['timestamp'], timestamp_ms=ts, mensagem='Nível crítico atingido')
+            alerta['notificacao_status'] = self.notificador.notificar(dispositivo, alerta)
+            gravacoes[f'alertas/{dispositivo}/{nome}'] = alerta
+        if decisao['fora_de_ordem'] or bool(dados.get('alert_triggered')) != decisao['disparou']:
+            tipo = 'medicao_fora_de_ordem' if decisao['fora_de_ordem'] else 'alerta_divergente'
+            gravacoes[f'eventos/{dispositivo}/api-{tipo}-{nome}'] = dict(
+                id=f'api-{tipo}-{nome}', timestamp_ms=self.agora_ms(), tipo=tipo, severidade='aviso', origem='api',
+                mensagem=f"Pi: alerta={bool(dados.get('alert_triggered'))}; API: alerta={decisao['disparou']}",
+                detalhes=dict(medicao_id=nome))
+        # Medição por último: marca a conclusão (o reenvio refaz alerta e evento com as mesmas chaves).
+        gravacoes[caminho] = registro
+        self.repo.atualizar('/', gravacoes)
+        return dict(id=nome, device_id=dispositivo, duplicada=False, alerta=decisao['disparou']), True
+
+    # ---------- heartbeat, eventos e configuração ----------
+
+    def receber_heartbeat(self, dispositivo, dados):
+        """Mesmo formato de hoje em dispositivos/{d}: a amostra e o horário de chegada (do servidor)."""
+        self.repo.gravar(f'dispositivos/{dispositivo}', dict(dados, received_at=self.agora_iso()))
+
+    def receber_eventos(self, dispositivo, eventos):
+        """Um update com todos os eventos do lote; o id vem da Pi, então o reenvio não duplica."""
+        recebido = self.agora_ms()
+        gravacoes = {f"eventos/{dispositivo}/{e['id']}": dict(e, origem='pi', recebido_em_ms=recebido) for e in eventos}
+        if gravacoes:
+            self.repo.atualizar('/', gravacoes)
+        return dict(aceitos=len(gravacoes))
+
+    def configuracao(self, dispositivo):
+        atual = self.repo.ler(f'configuracoes/{dispositivo}')
+        if not atual:
+            raise NaoEncontrado('Configuração ainda não semeada')
+        return atual
+
+    def configuracao_inicial(self, dispositivo, dados):
+        """Semeia configuracoes/{d} só se estiver vazio (única transação do fluxo). Devolve (valor, criada)."""
+        resultado = {}
+
+        def semear(atual):
+            resultado['criada'] = not atual
+            return atual or dados
+
+        valor = self.repo.transacao(f'configuracoes/{dispositivo}', semear)
+        if not resultado['criada']:
+            raise Conflito('Configuração já existe; use GET /v1/configuracao')
+        return valor, True
+
+    def confirmar_configuracao(self, dispositivo, revisao, aplicada_em):
+        if self.repo.ler(f'configuracoes/{dispositivo}/revision') is None:
+            raise NaoEncontrado('Configuração ainda não semeada')
+        self.repo.atualizar(f'configuracoes/{dispositivo}/confirmacao', dict(revision=revisao, aplicada_em=aplicada_em))

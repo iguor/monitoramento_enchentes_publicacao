@@ -1,0 +1,12 @@
+[
+  {
+    "name": "manter-2-mais-recentes",
+    "action": {"type": "Keep"},
+    "mostRecentVersions": {"keepCount": 2}
+  },
+  {
+    "name": "apagar-as-demais",
+    "action": {"type": "Delete"},
+    "condition": {"tagState": "any", "olderThan": "1d"}
+  }
+]

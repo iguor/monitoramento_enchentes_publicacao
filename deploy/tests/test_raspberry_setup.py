@@ -66,3 +66,28 @@ class RaspberrySetupTests(unittest.TestCase):
             self.assertFalse(include(ROOT/name),name)
         for name in ('ia/unet_iarah_model.tflite','ia/benchmark.py','cloud_app.py','raspberry/vision_source.py'):
             self.assertTrue(include(ROOT/name),name)
+
+    def test_package_comes_from_commit_with_lf_and_manifest(self):
+        import hashlib, json, subprocess, tarfile, tempfile
+        from package_raspberry import build, selected
+        def git(*args):
+            return subprocess.run(['git','-C',str(ROOT),*args],capture_output=True,check=True).stdout
+        head=git('rev-parse','HEAD').decode().strip()
+        with tempfile.TemporaryDirectory() as folder:
+            manifest,destination=build('HEAD',Path(folder)/'pacote.tar.gz')
+            with tarfile.open(destination) as archive:
+                files={m.name:archive.extractfile(m).read() for m in archive.getmembers()}
+        self.assertEqual(json.loads(files['PACOTE.json'])['commit'],head)
+        names=set(files)-{'PACOTE.json','PACOTE.sha256'}
+        self.assertEqual(names,set(manifest['arquivos']))
+        tracked={p for p in git('ls-tree','-r','--name-only','-z','HEAD').decode().split('\0') if p}
+        self.assertTrue(names<=tracked)                                   # nada fora do Git
+        self.assertEqual(names,{p for p in tracked if selected(p)})
+        for name in ('raspberry/config.json','api/main.py','ia/unet_iarah_resnet_final.tflite'):
+            self.assertNotIn(name,files)
+        self.assertIn('raspberry/main.py',files)
+        for name in names:                                                  # byte a byte como no Git (LF)
+            self.assertEqual(files[name],git('show','HEAD:'+name),name)
+            self.assertEqual(hashlib.sha256(files[name]).hexdigest(),manifest['arquivos'][name])
+        self.assertNotIn(b'\r\n',files['raspberry/main.py'])
+        self.assertIn(f"{manifest['arquivos']['raspberry/main.py']}  raspberry/main.py\n".encode(),files['PACOTE.sha256'])
