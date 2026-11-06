@@ -49,6 +49,8 @@ class CloudAnalysesTests(unittest.TestCase):
         client.analyses.return_value=[dict(id=result['id'],source_name='predicao_1.png',timestamp=result['timestamp'],
                                           water_fraction=.25,inference_ms=500,calibrated=False,
                                           model_sha256='a'*64,reason='Calibração ausente')]
+        client.alerts.return_value=[]
+        client.events.return_value=[]
         client.analysis_image.return_value=base64.b64decode(result['image_base64'])
         client.summary.return_value=dict(ultima=dict(id=result['id'],timestamp=result['timestamp'],timestamp_ms=1_762_000_000_000,
                                                     source_name='predicao_1.png',water_fraction=.25,inference_ms=500,calibrated=False,
@@ -57,7 +59,11 @@ class CloudAnalysesTests(unittest.TestCase):
             app=AppTest.from_file(str(ROOT/'app.py'),default_timeout=30).run()
             app.text_input[0].set_value('adm@demo.com');app.text_input[1].set_value('Adm@12345')
             app.button[0].click().run()
-            for page in ('Home','Dashboard','Logs'):
+            for page in ('Home','Dashboard'):
                 app.sidebar.radio[0].set_value(page).run()
                 self.assertFalse(app.exception)
                 self.assertTrue(any(m.value=='Aguardando calibração' for m in app.metric))
+            # Logs: alertas, acessos e eventos; a aba de análises (repetia o Dashboard) saiu.
+            app.sidebar.radio[0].set_value('Logs').run()
+            self.assertFalse(app.exception)
+            self.assertEqual([t.label for t in app.tabs],['Alertas','Acessos ao painel','Eventos do sistema'])

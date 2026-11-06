@@ -9,14 +9,30 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
 
-def indexes(document):
+RULES_FILE = ROOT/'deploy/firebase/database.rules.json'
+
+
+def required_indexes(path=RULES_FILE):
+    """{nó: campos} de todos os '.indexOn' por dispositivo no database.rules.json do repositório
+    (analises, medicoes, galeria, galeria_tempos, alertas, eventos): o arquivo é a fonte única."""
+    rules = json.loads(Path(path).read_text(encoding='utf-8'))['rules']
+    result = {}
+    for node, value in rules.items():
+        fields = value.get('$device', {}).get('.indexOn') if isinstance(value, dict) else None
+        if fields:
+            result[node] = {fields} if isinstance(fields, str) else set(fields)
+    return result
+
+
+def indexes(document, required=None):
+    """Acrescenta os índices exigidos às regras publicadas, sem mexer em permissões nem em outros índices."""
     rules = document.setdefault('rules', {})
-    for node in ('analises', 'medicoes'):
+    for node, fields in (required or required_indexes()).items():
         device = rules.setdefault(node, {}).setdefault('$device', {})
         existing = device.get('.indexOn', [])
         if isinstance(existing, str):
             existing = [existing]
-        device['.indexOn'] = sorted(set(existing) | {'timestamp_ms'})
+        device['.indexOn'] = sorted(set(existing) | fields)
     return document
 
 
@@ -46,9 +62,10 @@ if __name__ == '__main__':
                 raise RuntimeError('Rules verification failed')
             print('Índices aplicados e verificados; dados e permissões preservados.')
         elif candidate == original:
-            print('Índices de análises e medições já configurados corretamente.')
+            print('Índices já configurados corretamente: ' + ', '.join(sorted(required_indexes())) + '.')
         else:
-            print('Índices pendentes. Execute com --apply-indexes.')
+            missing = [node for node in required_indexes() if candidate['rules'][node] != original.get('rules', {}).get(node)]
+            print('Índices pendentes em: ' + ', '.join(missing) + '. Execute com --apply-indexes.')
         print('Leitura pública na raiz:', original['rules'].get('.read', False))
         print('Escrita pública na raiz:', original['rules'].get('.write', False))
     except Exception as exc:

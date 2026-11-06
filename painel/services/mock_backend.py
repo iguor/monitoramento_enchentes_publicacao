@@ -131,10 +131,15 @@ class MockBackend:
                     last_seen=self._measurements.iloc[-1].timestamp,processing_ms=30,
                     processed=len(self._measurements),errors=40,synced=100,retention_days=10,queue=25,local=20)
 
-    def logs(self, token, kind):
+    def logs(self, token, kind, start_ms=None, end_ms=None):
         self.current_user(token)
         if kind == "acessos":
-            return pd.DataFrame(self._access,columns=["timestamp","email","evento"]).iloc[::-1].copy()
+            frame = pd.DataFrame(self._access,columns=["timestamp","email","evento"]).iloc[::-1].copy()
+            if start_ms is not None and not frame.empty:
+                moments = pd.to_datetime(frame.timestamp, utc=True, format="mixed")
+                end = pd.Timestamp.now(tz="UTC") if end_ms is None else pd.Timestamp(end_ms, unit="ms", tz="UTC")
+                frame = frame[(moments >= pd.Timestamp(start_ms, unit="ms", tz="UTC")) & (moments <= end)]
+            return frame
         if kind == "alertas":
             return self._alerts.tail(20).iloc[::-1].copy()
         if kind == "processamento":

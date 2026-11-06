@@ -39,6 +39,20 @@ def latest_image(client,latest):
     st.caption('Classes no plano de análise de 256 × 256 pixels. Área segmentada não representa altura da água.')
 
 
+def original_button(client, name):
+    """Original do bucket só sob demanda: botão por id; depois de aberto, vem do cache (ORIGINAIS)."""
+    if getattr(client, 'originals_available', False) is not True or not name:
+        return
+    opened = st.session_state.setdefault('originais_abertos', set())
+    if name not in opened and st.button('Ver imagem original', key='original_'+str(name)):
+        opened.add(name)
+    if name in opened:
+        try:
+            st.image(client.original(name), caption='Imagem original (JPEG da Raspberry)', width='stretch')
+        except OSError:
+            st.warning('Imagem original indisponível.')
+
+
 def render(page,client,records,backend,token,export_name='analises_ia.csv'):
     frame=pd.DataFrame(records)
     frame['timestamp']=pd.to_datetime(frame.timestamp,utc=True)
@@ -69,15 +83,20 @@ def render(page,client,records,backend,token,export_name='analises_ia.csv'):
         st.line_chart(chart.set_index('timestamp'))
         display=frame[['timestamp','source_name','Água (%)','inference_ms','calibrated','model_sha256']]
         table(display)
-        st.download_button('Exportar análises (CSV)',csv_bytes(display),export_name,'text/csv')
-    elif page=='Logs':
-        processing,access,alerts=st.tabs(['Análises da IA','Acessos ao painel','Alertas'])
-        with processing:
-            table(frame[['timestamp','source_name','inference_ms','calibrated','reason']])
-        with access:
-            table(backend.logs(token,'acessos'))
-        with alerts:
-            st.info('As análises sem calibração física não geram alertas de nível.')
+        st.download_button('Exportar análises (CSV)',csv_bytes(export_frame(frame)),export_name,'text/csv')
+
+
+def export_frame(frame):
+    """CSV do Dashboard: id, diagnóstico de qualidade e chegada ao Firebase (latência captura -> RTDB)."""
+    from ui.connected import with_latency
+    out=frame.copy()
+    quality=out['quality'] if 'quality' in out else pd.Series([None]*len(out),index=out.index)
+    out['imagem_inadequada']=[q.get('imagem_inadequada') if isinstance(q,dict) else None for q in quality]
+    out['motivo_qualidade']=[q.get('motivo','') if isinstance(q,dict) else '' for q in quality]
+    out=with_latency(out)
+    columns=['id','timestamp','acquisition','source_name','Água (%)','inference_ms','calibrated','reason',
+             'imagem_inadequada','motivo_qualidade','model_name','model_sha256','recebido_em','latencia_s']
+    return out[[c for c in columns if c in out]]
 
 
 def summary_home(client, summary):
@@ -102,6 +121,7 @@ def summary_home(client, summary):
                          caption='Imagem com a segmentação da IA', width='stretch')
             except OSError:
                 st.warning('Sobreposição indisponível.')
+            original_button(client, latest.get('id'))
             if previous:
                 st.caption('Imagens anteriores')
                 for col, (name, ms) in zip(st.columns(3), previous):
@@ -161,6 +181,7 @@ def home(client, frame):
                          caption='Imagem com a segmentação da IA', width='stretch')
             except OSError:
                 st.warning('Sobreposição indisponível.')
+            original_button(client, latest.id)
             if len(frame) > 1:
                 st.caption('Imagens anteriores')
                 for col, (_, row) in zip(st.columns(3), frame.iloc[1:4].iterrows()):

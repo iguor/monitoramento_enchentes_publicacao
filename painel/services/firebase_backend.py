@@ -15,6 +15,18 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 from firebase_support import Settings, app as firebase_app
 
 
+PUSH_CHARS = '-0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ_abcdefghijklmnopqrstuvwxyz'
+
+
+def push_prefix(ms):
+    """Os 8 primeiros caracteres de uma chave de push do Firebase para o horário ms (ordem lexicográfica)."""
+    ms, chars = int(ms), []
+    for _ in range(8):
+        chars.append(PUSH_CHARS[ms % 64])
+        ms //= 64
+    return ''.join(reversed(chars))
+
+
 class FirebaseBackend:
     remote_accounts = True
     def __init__(self, settings=None):
@@ -80,6 +92,9 @@ class FirebaseBackend:
                 refreshed = self._rest(refresh=True, grant_type='refresh_token', refresh_token=session['refresh_token'])
                 session.update(id_token=refreshed['id_token'], refresh_token=refreshed['refresh_token'], expires=time.time()+int(refreshed['expires_in']))
             claims = self.auth.verify_id_token(session['id_token'], app=self.app, check_revoked=True)
+            if claims.get('dispositivo') is not None:
+                # Conta de dispositivo (Raspberry -> API na nuvem): só envia dados, nunca entra no painel.
+                raise PermissionError('Conta de dispositivo')
             return dict(uid=claims['uid'], email=claims.get('email', ''), name=claims.get('name') or claims.get('email', 'Usuário'),
                         role='ADM' if claims.get('admin') is True else 'Visitante')
         except (self.auth.InvalidIdTokenError, self.auth.ExpiredIdTokenError, self.auth.RevokedIdTokenError, self.auth.UserDisabledError, PermissionError):
@@ -110,12 +125,21 @@ class FirebaseBackend:
             # Descarta ambos os tokens desta sessão; não revoga sessões de outros dispositivos.
             session.clear()
 
-    def logs(self, token, kind):
+    LOGS_MAX = 2000
+
+    def logs(self, token, kind, start_ms=None, end_ms=None):
+        """Acessos ao painel. Com start_ms/end_ms, só o período: as chaves de push do RTDB começam pelo
+        horário em ms, então a consulta por chave limita o download sem índice novo."""
         self.current_user(token)
         if kind != 'acessos':
             raise ValueError('Tipo de log inválido')
         try:
-            rows = self.db.reference('logs/acessos', app=self.app).order_by_key().limit_to_last(100).get() or {}
+            query = self.db.reference('logs/acessos', app=self.app).order_by_key()
+            if start_ms is None:
+                rows = query.limit_to_last(100).get() or {}
+            else:
+                end = push_prefix(end_ms if end_ms is not None else int(time.time()*1000)) + 'z'*12
+                rows = query.start_at(push_prefix(start_ms)).end_at(end).limit_to_last(self.LOGS_MAX).get() or {}
         except Exception:
             raise ConnectionError('Não foi possível consultar os acessos') from None
         return pd.DataFrame(list(rows.values()), columns=['timestamp', 'email', 'evento']).iloc[::-1]

@@ -21,6 +21,16 @@
       "$device": {
         ".indexOn": [".value"]
       }
+    },
+    "alertas": {
+      "$device": {
+        ".indexOn": ["timestamp_ms"]
+      }
+    },
+    "eventos": {
+      "$device": {
+        ".indexOn": ["timestamp_ms"]
+      }
     }
   }
 }

@@ -54,11 +54,11 @@ class PrototypeBackend(MockBackend):
         else:
             super().logout(token)
 
-    def logs(self,token,kind):
+    def logs(self,token,kind,start_ms=None,end_ms=None):
         self.current_user(token)
         if token in self._remote_sessions:
-            return self._firebase().logs(self._remote_sessions[token],kind)
-        return super().logs(token,kind)
+            return self._firebase().logs(self._remote_sessions[token],kind,start_ms,end_ms)
+        return super().logs(token,kind,start_ms,end_ms)
 
     def list_users(self,token):
         self._admin(token)

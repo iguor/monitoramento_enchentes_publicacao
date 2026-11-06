@@ -2,7 +2,7 @@
 recebem as mesmas capturas e devem deixar os nós existentes iguais.
 
 Diferenças permitidas (só acréscimos): recebido_em_ms, sha256_envio e original_sha256 em
-analises/medicoes, timestamp_ms em alertas, o horário de resumo.atualizado_em e o nó novo estado_alerta."""
+analises/medicoes, o horário de resumo.atualizado_em e o nó novo estado_alerta."""
 import base64
 import copy
 
@@ -31,9 +31,6 @@ def limpar(dados):
             for registro in registros.values():
                 for campo in ACRESCIMOS:
                     registro.pop(campo, None)
-    for registros in dados.get('alertas', {}).values():
-        for registro in registros.values():
-            registro.pop('timestamp_ms', None)
     for resumo in dados.get('resumo', {}).values():
         resumo.pop('atualizado_em', None)
     dados.pop('estado_alerta', None)

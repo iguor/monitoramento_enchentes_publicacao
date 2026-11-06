@@ -149,8 +149,9 @@ class Publisher:
         updates = {f'medicoes/{device}/{identifier}': record}
         if metadata['alert_triggered']:
             updates[f'alertas/{device}/{identifier}'] = dict(id=identifier, id_medicao=identifier, nivel_cm=metadata['nivel_cm'],
-                timestamp_alerta=metadata['timestamp'],
-                timestamp=metadata['timestamp'], mensagem='Nível crítico atingido', notificacao_status='nao_configurada')
+                timestamp_alerta=metadata['timestamp'], timestamp=metadata['timestamp'],
+                timestamp_ms=record['timestamp_ms'],  # consulta por período nos Logs (índice em database.rules.json)
+                mensagem='Nível crítico atingido', notificacao_status='nao_configurada')
         # Chave estável: uma repetição da fila não cria uma segunda medição/alerta.
         self.db.reference('/', app=self.app).update(updates)
 

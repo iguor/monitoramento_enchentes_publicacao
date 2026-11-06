@@ -155,6 +155,29 @@ def row_ms(row):
     return int(pd.Timestamp(row['timestamp']).timestamp()*1000)
 
 
+def with_latency(frame):
+    """Exportação: hora de chegada ao Firebase (recebido_em_ms, gravado pela API na nuvem) e
+    latência captura -> Firebase em segundos. Registros do envio direto não têm a chegada (vazio)."""
+    frame = frame.copy()
+    if 'recebido_em_ms' not in frame:
+        frame['recebido_em_ms'] = pd.NA
+    received = pd.to_numeric(frame['recebido_em_ms'], errors='coerce')
+    epoch_ms = (pd.to_datetime(frame['timestamp'], utc=True) - pd.Timestamp(0, tz='UTC')) // pd.Timedelta(milliseconds=1)
+    captured = pd.to_numeric(frame['timestamp_ms'], errors='coerce').fillna(epoch_ms) if 'timestamp_ms' in frame else epoch_ms
+    frame['recebido_em'] = pd.to_datetime(received, unit='ms', utc=True)
+    frame['latencia_s'] = ((received - captured) / 1000).round(1)
+    return frame
+
+
+def period_bounds(period):
+    """(início, fim, assinatura) em ms do período da tela: relativo em horas ou Intervalo aplicado."""
+    if not isinstance(period, (int, float)) and period is not None:
+        return period.inicio_ms, period.fim_ms, ('intervalo', period.inicio_ms, period.fim_ms)
+    end = int(pd.Timestamp.now(tz='UTC').timestamp()*1000)
+    hours = period or 24
+    return end - int(hours*3600*1000), end, ('relativo', hours)
+
+
 def period_rows(page, client, period):
     """(medições, análises, início, fim, nome de exportação). Personalizado: intervalo fechado, lido
     uma vez por "Aplicar" e guardado na sessão; os redesenhos de 10 s não consultam o Firebase."""
@@ -212,6 +235,12 @@ def render_data(page, client, backend, token, period=None):
         else:
             st.info('Aguardando dados: o sincronizador da Raspberry ainda não publicou o resumo da última análise.')
         return
+    if page == 'Logs':
+        # Alertas, acessos e eventos do período; não lê medições nem análises (estão no Dashboard).
+        from ui import logs
+        start_ms, end_ms, signature = period_bounds(period)
+        logs.render(client, backend, token, start_ms, end_ms, signature)
+        return
     data, analyses, start_ms, end_ms, suffix = period_rows(page, client, period)
     since, until = pd.Timestamp(start_ms, unit='ms', tz='UTC'), pd.Timestamp(end_ms, unit='ms', tz='UTC')
     raspberry_analyses=[row for row in analyses if row.get('processing_site') == 'raspberry']
@@ -256,6 +285,8 @@ def render_data(page, client, backend, token, period=None):
     if page == "Home":
         st.subheader("Última imagem recebida")
         show_image(client, last)
+        from ui.cloud_analyses import original_button
+        original_button(client, last['id'])
         for col, (_, row) in zip(st.columns(3), frame.iloc[:-1].tail(3).iloc[::-1].iterrows()):
             with col:
                 show_image(client, row)
@@ -285,7 +316,7 @@ def render_data(page, client, backend, token, period=None):
         chart.timestamp = chart.timestamp.dt.tz_convert("America/Sao_Paulo").dt.tz_localize(None)
         st.line_chart(chart.set_index("timestamp").rename(columns={"nivel_cm":"Nível (cm)","critical_level_cm":"Limite (cm)"}))
         st.caption("Horários de Brasília. O limite acompanha a configuração de cada registro recebido.")
-        st.download_button("Exportar medições (CSV)", csv_bytes(selected), "medicoes" + suffix + ".csv", "text/csv")
+        st.download_button("Exportar medições (CSV)", csv_bytes(with_latency(selected)), "medicoes" + suffix + ".csv", "text/csv")
         table(selected.tail(10).iloc[::-1])
     elif page == "Informações do Dispositivo":
         st.metric("Dispositivo", client.device)
@@ -294,12 +325,3 @@ def render_data(page, client, backend, token, period=None):
         if age > pd.Timedelta(minutes=5):
             st.warning("A última medição tem mais de cinco minutos. Verifique coletor e sincronização.")
         st.info("Câmera, temperatura e tempo de resposta do hardware não são informados nesta versão. A disponibilidade da API não confirma que o coletor está ativo.")
-    elif page == "Logs":
-        processing, accesses, alerts = st.tabs(["Registros recebidos", "Acessos ao painel", "Alertas do coletor"])
-        with processing:
-            table(frame.iloc[::-1])
-        with accesses:
-            table(backend.logs(token, "acessos"))
-        with alerts:
-            table(frame.loc[frame.alert_triggered == True].iloc[::-1])
-            st.caption("Eventos enviados pelo coletor; não representam notificações externas.")

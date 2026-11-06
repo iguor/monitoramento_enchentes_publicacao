@@ -88,6 +88,69 @@ class FirebaseClient:
         Com until_ms, intervalo fechado [since_ms, until_ms] (Período "Personalizado")."""
         return self._history('analises', since_ms, 'Não foi possível consultar as análises Firebase', until_ms)
 
+    LOG_MAX = 2000
+
+    def _period(self, node, start_ms, end_ms, message):
+        """Itens de {node}/{device} com timestamp_ms em [start_ms, end_ms] (índice em database.rules.json),
+        do mais novo para o mais antigo; no máximo LOG_MAX."""
+        try:
+            rows = (self._reference(f'{node}/{self.device}').order_by_child('timestamp_ms')
+                    .start_at(start_ms).end_at(end_ms).limit_to_last(self.LOG_MAX).get()) or {}
+        except PermissionError:
+            raise
+        except Exception:
+            raise ConnectionError(message) from None
+        rows = self._measured(rows, node)
+        return sorted((dict(row, id=row.get('id', key)) for key, row in rows.items()),
+                      key=lambda r: (r.get('timestamp_ms', 0), r['id']), reverse=True)
+
+    def alerts(self, start_ms, end_ms):
+        """Alertas de nível do período (gravados pela API na nuvem ou pelo sincronizador direto)."""
+        return self._period('alertas', start_ms, end_ms, 'Não foi possível consultar os alertas no Firebase')
+
+    def events(self, start_ms, end_ms):
+        """Eventos do sistema do período (falha de câmera, envio, configuração...)."""
+        return self._period('eventos', start_ms, end_ms, 'Não foi possível consultar os eventos no Firebase')
+
+    def _original(self, url):
+        """JPEG original no bucket privado a partir de imagem_url (gs://<bucket>/originais/<device>/...).
+        Só lê objetos deste bucket e deste dispositivo; None se não houver bucket ou URL."""
+        bucket = self.publisher.bucket
+        prefix = f'gs://{bucket.name}/originais/{self.device}/' if bucket is not None else None
+        if not prefix or not isinstance(url, str) or not url.startswith(prefix) or '..' in url:
+            return None
+        try:
+            content = bucket.blob(url[len(f'gs://{bucket.name}/'):]).download_as_bytes(timeout=10, retry=None)
+        except Exception:
+            raise OSError('Imagem original indisponível no Storage') from None
+        if len(content) > 1_000_000:
+            raise OSError('Imagem original excede o limite')
+        return content
+
+    @property
+    def originals_available(self):
+        return self.publisher.bucket is not None
+
+    def original(self, name):
+        """JPEG original de uma captura, só sob demanda (botão "Ver imagem original").
+
+        Cache por id (ORIGINAIS, até 8 imagens e 8 MB): reabrir ou a atualização de 10 s não baixam de novo.
+        Lê imagem_url da medição ou, se não houver, da análise; OSError se não houver original."""
+        identifier(name)
+        self.backend.current_user(self.token)
+        from services.cache import ORIGINAIS
+        key = (self.backend.settings.project_id, self.device, name)
+        cached = ORIGINAIS.get(key)
+        if cached is not None:
+            return cached
+        url = (self._get(f'medicoes/{self.device}/{name}/imagem_url')
+               or self._get(f'analises/{self.device}/{name}/imagem_url'))
+        content = self._original(url)
+        if content is None:
+            raise OSError('Original indisponível no bucket')
+        ORIGINAIS.put(key, content, len(content))
+        return content
+
     def summary(self):
         """Resumo leve (resumo/{device}): última análise e ids das 4 prévias. None se ainda não existir."""
         try:
@@ -150,8 +213,10 @@ class FirebaseClient:
         if not metadata:
             raise OSError('Análise inexistente')
         if metadata.get('images_location') == 'firebase_storage' and self.publisher.bucket:
+            # PNGs enviados pelo sincronizador direto quando havia bucket (analises/{d}/{id}*.png).
             suffix={'image_base64':'.png','mask_base64':'-mask.png','overlay_base64':'-overlay.png'}[kind]
             return self.publisher.bucket.blob(f'analises/{self.device}/{name}{suffix}').download_as_bytes(timeout=10,retry=None)
+        # Original do bucket (API na nuvem) só pelo botão "Ver imagem original": original(name).
         import analysis_store
         return base64.b64decode(analysis_store.result(self.backend.settings.project_id,self.device,name)[kind])
 
@@ -164,7 +229,12 @@ class FirebaseClient:
     def _image(self, name, mask=False):
         identifier(name)
         self.backend.current_user(self.token)
+        # Atualização de 10 s: só a prévia do RTDB; o original do bucket fica para original(name).
+        preview = self._get(f'previews/{self.device}/{name}/{"mask_base64" if mask else "image_base64"}')
+        if preview:
+            return base64.b64decode(preview, validate=True)
         if self.publisher.bucket is not None:
+            # PNGs que o sincronizador direto envia quando há bucket (imagens/{d}/{id}.png).
             suffix = '-mask.png' if mask else '.png'
             maximum = 200_000 if mask else 1_000_000
             try:

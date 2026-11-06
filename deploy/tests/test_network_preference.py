@@ -26,3 +26,14 @@ class NetworkPreferenceTests(unittest.TestCase):
         self.assertEqual(result['rules']['medicoes']['$device']['.read'], 'auth != null')
         self.assertEqual(result['rules']['medicoes']['$device']['.indexOn'], ['nivel_cm', 'timestamp_ms'])
         self.assertEqual(result, indexes(result))
+
+    def test_indexes_follow_the_rules_file_including_logs(self):
+        from deploy.firebase_database import required_indexes
+        required = required_indexes()
+        self.assertEqual(required['alertas'], {'timestamp_ms'})
+        self.assertEqual(required['eventos'], {'timestamp_ms'})
+        self.assertEqual(required['galeria_tempos'], {'.value'})
+        self.assertTrue({'analises', 'medicoes', 'galeria'} <= set(required))
+        result = indexes({'rules': {'.read': False, '.write': False}})
+        self.assertEqual(result['rules']['eventos']['$device']['.indexOn'], ['timestamp_ms'])
+        self.assertFalse(result['rules']['.read'])

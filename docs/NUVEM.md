@@ -43,9 +43,22 @@ Erros: `{"erro": "..."}`, sem ecoar o conteúdo recebido. Falha do Firebase → 
 - Nós existentes no **mesmo formato** do sincronizador direto (`backend/firebase_sync.py`), conferido
   pelo teste de contrato `api/tests/test_contrato.py`. Acréscimos: `recebido_em_ms`, `sha256_envio`,
   `original_sha256` e `imagem_url` (`gs://<bucket>/originais/...`, bucket privado) em `analises` e
-  `medicoes`; `timestamp_ms` em `alertas` (índice por período).
-- `images_location` não muda (`rtdb_preview` nas análises, `local_api` nas medições): com
-  `firebase_storage` o painel atual procuraria `analises/{d}/{id}.png` no bucket.
+  `medicoes`; `timestamp_ms` em `alertas` (também no sincronizador direto; índice por período).
+- `images_location` não muda (`rtdb_preview` nas análises, `local_api` nas medições). O painel lê o
+  original pela `imagem_url` só no botão "Ver imagem original" (só `originais/<device>/` do bucket configurado); `firebase_storage`
+  continua indicando os PNGs antigos do sincronizador direto (`analises/{d}/{id}*.png`).
+
+## Painel (B1)
+
+- Logs: Alertas, Acessos ao painel e Eventos do sistema, no período da tela, CSV por aba
+  (`painel/ui/logs.py`). Índices `alertas/$device` e `eventos/$device` por `timestamp_ms`
+  (`deploy/firebase_database.py --apply-indexes`; sem a opção, só confere).
+- Exportação do Dashboard: id, qualidade, `recebido_em` e `latencia_s`.
+- Login recusa contas com a claim `dispositivo`.
+- Com o segredo `FIREBASE_STORAGE_BUCKET` preenchido no Streamlit Cloud, a Home ganha o botão "Ver imagem
+  original" (download sob demanda, cache por id: até 8 imagens/8 MB). A atualização de 10 s e a Galeria
+  continuam só com prévias e miniaturas do RTDB.
+- Índices `alertas` e `eventos` publicados em 05/11/2026.
 - Nós novos: `eventos/{d}/{id}` e `estado_alerta/{d}` (`ativo`, `timestamp_ms`, `medicao_id`, `disparou`).
 - Análise: prévia → galeria → `resumo` (transação de ~771 B no servidor) → limpeza das prévias →
   `analises/{d}/{id}` por último (marca a conclusão; uma queda no meio é refeita no reenvio).
