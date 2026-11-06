@@ -103,6 +103,8 @@ Mudanças não commitadas não entram (o script avisa).
 4. Criar o bucket padrão do Firebase Storage em `us-central1` (console do Firebase) e informar o nome.
 5. Criar no Firebase Auth os usuários de dispositivo `pi-teste-nuvem`, `pi-001` e `pi-campo-01`
    (as claims são aplicadas por script, com aprovação, porque mexem em credencial).
+   Script: `deploy/nuvem/claims_dispositivo.py` (só confere; `--aplicar` grava; `--testar <id>` pede a
+   senha e confere a claim no token). Feito em 05/11/2026: itens 1 a 5 e os índices do RTDB.
 6. Publicar as regras de Storage (`originais/**` fechado a clientes) e os índices novos do RTDB quando pedido.
 
 Antes do vínculo: `storage_bucket` vazio na `runtime/firebase-config.json` da Pi e do Windows
