@@ -3,8 +3,9 @@
 Segue o TC1 §3.3.2: a Raspberry envia por REST a um backend FastAPI em Docker no Cloud Run,
 que grava no Firebase (RTDB e Storage) e avalia as regras de alerta. O painel continua lendo o RTDB.
 
-Estado: **B1 (API no PC) implementada e testada sem rede.** Nada foi publicado; nenhum recurso
-pago foi criado. Fases seguintes: B3 deploy de teste, B4 troca na Pi, B5 falhas, B6 limpeza.
+Estado (05/11/2026): **B1 concluída; B3 com a API publicada** em
+`https://iarah-api-360690149176.us-central1.run.app` (imagem `api:67f1ff5`, mínimo 0 / máximo 1 instância).
+Conferido sem token (`/health` 200, `/v1/*` 401); falta o teste de fumaça com token de dispositivo. Fases seguintes: B3 deploy de teste, B4 troca na Pi, B5 falhas, B6 limpeza.
 
 ## Código
 
