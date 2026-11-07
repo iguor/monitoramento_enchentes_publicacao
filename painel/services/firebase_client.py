@@ -295,12 +295,17 @@ class FirebaseClient:
             return result
         return self._reference('configuracoes/'+self.device).transaction(update)
 
+    # "Coletor conectado": heartbeat recebido há até 150 s. Cobre o modo direto (a cada 15 s) e o modo
+    # cloud_run da B4 (a cada 60 s, com folga para um reenvio e a partida a frio do Cloud Run).
+    LIMITE_ATIVO_S = 150
+
     def heartbeat(self):
         beat = self._get('dispositivos/'+self.device)
         if not beat:
             return dict(heartbeat=None, active=False)
         age = max(0, (datetime.now(timezone.utc)-datetime.fromisoformat(beat['received_at'])).total_seconds())
-        return dict(heartbeat=beat, received_at=beat['received_at'], age_seconds=age, active=age<=35)
+        return dict(heartbeat=beat, received_at=beat['received_at'], age_seconds=age, active=age<=self.LIMITE_ATIVO_S,
+                    limite_s=self.LIMITE_ATIVO_S)
 
     def submit(self, payload):
         self.backend._admin(self.token)

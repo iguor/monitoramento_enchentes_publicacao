@@ -85,7 +85,7 @@ def configuration_status(client):
             st.success("O coletor informou que carregou os valores salvos.")
             st.caption("Confirmação de parâmetros em uso, não de uma nova medição. Último contato: " + timestamp(pd.Timestamp(report["received_at"])))
         else:
-            st.info("Aguardando o coletor informar os novos valores.")
+            st.info("Aguardando o coletor informar os novos valores. Com o envio pela API na nuvem, a Raspberry consulta a configuração a cada 5 minutos.")
     except (OSError, ValueError):
         st.warning("Não foi possível consultar a confirmação do coletor.")
 
@@ -100,7 +100,7 @@ def device_status(client):
     if report["active"]:
         st.success("Coletor com comunicação recente")
     else:
-        st.warning("Coletor sem comunicação recente (mais de 35 segundos). Os valores abaixo são do último contato.")
+        st.warning(f"Coletor sem comunicação recente (mais de {report.get('limite_s', 35)} segundos). Os valores abaixo são do último contato.")
     st.caption("Último contato da Raspberry: " + timestamp(pd.Timestamp(report["received_at"])))
     a,b,c = st.columns(3)
     a.metric("Intervalo informado", f"{beat['interval_seconds']:g} s")

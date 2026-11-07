@@ -185,6 +185,18 @@ original_button(client, 'm1')
         self.assertEqual(len(app.button), 0)
 
 
+class LimiteColetorTests(unittest.TestCase):
+    """B4: heartbeat a cada 60 s no modo cloud_run; o painel considera o coletor conectado até 150 s."""
+    def test_conectado_ate_150_s(self):
+        from datetime import timedelta
+        for idade, ativo in ((14, True), (100, True), (149, True), (160, False)):
+            recebido = (datetime.now(timezone.utc) - timedelta(seconds=idade)).isoformat()
+            client = firebase_client({'dispositivos/pi-001': dict(device_id='pi-001', received_at=recebido)})
+            relatorio = client.heartbeat()
+            self.assertEqual(relatorio['active'], ativo, idade)
+            self.assertEqual(relatorio['limite_s'], 150)
+
+
 class ExportacaoTests(unittest.TestCase):
     def test_dashboard_com_id_qualidade_chegada_e_latencia(self):
         from ui.cloud_analyses import export_frame
