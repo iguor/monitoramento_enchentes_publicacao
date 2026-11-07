@@ -200,6 +200,47 @@ def synchronize(database, publisher, limit=10):
     return count
 
 
+SYNC_MODES = ('firebase_direto', 'cloud_run')
+
+
+def sync_mode(config_path):
+    """Chave sync_mode do raspberry/config.json: 'firebase_direto' (padrão, igual a antes) ou 'cloud_run'.
+    Sem troca automática: um valor desconhecido impede o início."""
+    try:
+        value = json.loads(Path(config_path).read_text(encoding='utf-8')).get('sync_mode', 'firebase_direto')
+    except (OSError, ValueError):
+        value = 'firebase_direto'
+    if value not in SYNC_MODES:
+        raise SystemExit(f'sync_mode inválido: {value!r} (use firebase_direto ou cloud_run)')
+    return value
+
+
+def run_cloud(args):
+    """Modo cloud_run: envia pela API na nuvem (backend/envio_nuvem.py); não usa a conta de serviço."""
+    from envio_nuvem import EnvioNuvem
+    config = json.loads(Path(args.config).read_text(encoding='utf-8'))
+    originals = (Path(args.config).parent/config.get('originals_dir', '../runtime/originais')).resolve()
+    try:
+        sender = EnvioNuvem(args.config, args.database, args.analysis_database, originals,
+                            project_id=config.get('firebase_project_id', 'iarah-c569a'))
+    except (OSError, ValueError) as exc:
+        logging.error('Modo cloud_run sem credencial válida: %s', exc)
+        return 1
+    if args.status:
+        print(json.dumps(sender.fila(), indent=2, ensure_ascii=False))
+        return 0
+    stop = threading.Event()
+    for sig in (signal.SIGINT, signal.SIGTERM):
+        signal.signal(sig, lambda *_: stop.set())
+    logging.info('Sincronizador no modo cloud_run, como %s', sender.nuvem)
+    while not stop.is_set():
+        print(json.dumps(sender.ciclo(), ensure_ascii=False), flush=True)
+        if args.once:
+            break
+        stop.wait(15)
+    return 0
+
+
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--database', type=Path, default=Path(__file__).parent/'runtime/received.sqlite3')
@@ -212,6 +253,9 @@ if __name__ == '__main__':
         parser.exit(1, 'Inicie a API local primeiro.\n')
     logging.basicConfig(level=logging.INFO, format='%(asctime)s %(levelname)s %(message)s')
     prepare(args.database)
+    mode = sync_mode(args.config)
+    if mode == 'cloud_run':
+        raise SystemExit(run_cloud(args))
     if args.status:
         print(json.dumps(status(args.database), indent=2))
         raise SystemExit(0)

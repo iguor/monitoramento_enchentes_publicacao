@@ -68,17 +68,51 @@ Erros: `{"erro": "..."}`, sem ecoar o conteúdo recebido. Falha do Firebase → 
   mexe no alerta (evento `medicao_fora_de_ordem`); decisão diferente da Pi → evento `alerta_divergente`.
 - Original: `originais/{d}/{AAAA-MM-DD UTC}/{id}.jpg`, criado com `if_generation_match=0` (nunca sobrescreve).
 
-## Na Pi (B4, a implementar)
+## Na Pi (B4): envio pela API
+
+Código: `backend/envio_nuvem.py`, chamado pelo `backend/firebase_sync.py` (serviço `enchentes-firebase`).
+O coletor (`raspberry/`) e a API local não mudam: a agenda de 120 s não depende do envio.
 
 - `sync_mode` em `raspberry/config.json`: `"firebase_direto"` (padrão, igual a hoje) ou `"cloud_run"`.
-  Sem troca automática. O coletor e a API local não mudam: a agenda de 120 s não depende do envio.
-- Credencial do dispositivo em `runtime/dispositivo-nuvem.json`, permissão 600 (o serviço recusa se não for).
-- Reenvio: espera crescente (15 s até 10 min) em rede, timeout, 5xx e 429, sem descartar.
-  **401 e 403 pausam a fila inteira** (nada é descartado), geram o evento
-  `envio_bloqueado_autenticacao` e aparecem no heartbeat (`fila_nuvem`); a fila retoma depois de
-  renovar o token com sucesso (evento `envio_retomado`). Só **400, 409, 413, 415 e 422** rejeitam o
-  item, depois de 3 tentativas (evento `envio_rejeitado`). Timeouts: conexão 10 s, leitura 40 s.
-- Heartbeat a cada 60 s; configuração a cada 5 min com `If-None-Match` (sem transação).
+  Valor desconhecido impede o início. Sem troca automática entre os modos.
+- Credencial: `runtime/dispositivo-nuvem.json`, permissão 600 (o serviço recusa se não for), com o
+  refresh token do Firebase Auth (nunca a senha), a Web API Key, o `device_id` e o endereço da API.
+  Criada na Pi pelo Igor: `.venv/bin/python deploy/nuvem/credencial_dispositivo.py <id>` (senha em campo
+  oculto; confere a claim e o `/health`; não reinicia nada nem muda o `config.json`).
+- O dispositivo da nuvem vem da credencial. A fila local continua com o `device_id` local (`pi-001`):
+  com a credencial de `pi-teste-nuvem`, os envios vão para os nós de `pi-teste-nuvem` sem mudar o coletor.
+- Ciclo a cada 15 s: configuração (a cada 5 min, `If-None-Match`; 404 → semeia com a local) → análises e
+  medições (até 20 de cada) → eventos → heartbeat (a cada 60 s, só se o coletor informou há até 150 s) →
+  **segunda passada: originais** (até 5 por ciclo, só sem análise nem medição pendente).
+- Rede, timeout, 5xx e 429: espera crescente 15, 30, 60 ... até 600 s, sem descartar nem contar tentativa.
+  **401 e 403 pausam a fila inteira** (nada é descartado), evento `envio_bloqueado_autenticacao`; a cada
+  5 min renova o token e testa; ao voltar, evento `envio_retomado`. Um 401 isolado renova o token e repete.
+  Só **400, 409, 413, 415 e 422** (e 404 no original) rejeitam o item, depois de 3 tentativas (evento
+  `envio_rejeitado`). Timeouts: conexão 10 s, leitura 40 s.
+- Estado do envio: `runtime/nuvem.sqlite3` (espera, bloqueio, tentativas, originais, eventos). Situação:
+  `.venv/bin/python backend/firebase_sync.py --status` (no modo `cloud_run` mostra `fila_nuvem`).
+  O heartbeat leva `fila_nuvem` e `config_revisao`.
+- Testes: `api/tests/test_envio_pi.py` (a Pi contra a API de verdade: original de ~210 KB, fila de 30 min
+  sem rede, 401, 403, refresh recusado, 422, 503, configuração, heartbeat velho, envio como
+  `pi-teste-nuvem`) e `backend/tests/test_envio_nuvem.py` (modo, credencial, coletor intocado).
+
+### Plano da troca (cada passo com aprovação do Igor)
+
+1. Commit e envio do pacote (`enviar_raspberry.ps1`): extrai os arquivos e reinicia só `enchentes-painel`
+   e `enchentes-firebase` (o coletor e a API local seguem rodando; `raspberry/` não muda nesta fase).
+   `sync_mode` ausente = `firebase_direto`: nada muda no comportamento. Conferir na Pi: `requests`
+   importável na `.venv`, coletor com o mesmo PID e intervalos de 120 s.
+2. Igor, por ssh: `credencial_dispositivo.py pi-teste-nuvem` (senha oculta) e `ls -l` com `-rw-------`.
+3. `sync_mode: "cloud_run"` no `raspberry/config.json` da Pi e reinício **só** do `enchentes-firebase`.
+   Algumas horas como `pi-teste-nuvem` (o painel publicado, em `pi-001`, fica sem dados novos nesse tempo).
+   Conferir: fila zerada, originais no bucket, latência (`recebido_em_ms - timestamp_ms`), coletor intacto.
+4. Credencial de `pi-001` (`credencial_dispositivo.py pi-001`) e reinício só do `enchentes-firebase`.
+   Os itens já enviados como `pi-teste-nuvem` não são reenviados.
+5. Medição de 24 h em `pi-001`: latência, tráfego (RTDB e Cloud Run), memória do `enchentes-firebase`,
+   custo do dia no faturamento, eventos e rejeições.
+
+Reversão a qualquer momento: `sync_mode: "firebase_direto"` e reinício só do `enchentes-firebase`
+(o que já foi enviado pela API fica marcado como enviado e não é repetido).
 
 ## Pacote da Pi
 

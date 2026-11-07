@@ -27,7 +27,7 @@ Fase atual (31/10/2026): preparação do teste de campo de 7 dias, conforme o do
 
 ## Ambientes Python (Windows)
 
-- `.venv`: painel e testes. Suítes: `.venv\Scripts\python.exe deploy\verificar.py` (215 testes, incluindo os da API pela `.venv-api`; 2 pulados exigem o runtime de IA).
+- `.venv`: painel e testes. Suítes: `.venv\Scripts\python.exe deploy\verificar.py` (230 testes, incluindo os da API pela `.venv-api`; 2 pulados exigem o runtime de IA).
 - `.venv-otimizar`: TensorFlow 2.20, Keras 3.15, `ai_edge_litert`. Scripts de IA: `ia\validar_modelo.py`, `ia\converter_keras.py`, `ia\avaliar_modelo_final.py`.
 - `.venv-api`: Python 3.13 (mesmo da imagem do Cloud Run; instalado por winget só para o usuário), pacotes de `api/requirements-testes.txt`. Testes: `.venv-api\Scripts\python.exe -m pytest api/tests -q`. API na nuvem: `docs/NUVEM.md`.
 - `ia\.venv`: Python 3.12 (histórico).
