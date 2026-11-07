@@ -45,18 +45,122 @@ def firebase_backend(claims=None):
     return backend
 
 
+def registros(backend):
+    return [c.args[0] for c in backend.db.reference.return_value.push.call_args_list]
+
+
 class LoginDispositivoTests(unittest.TestCase):
+    def setUp(self):
+        from services.firebase_backend import LimiteRecusas
+        patcher = patch.object(FirebaseBackend, 'recusas', LimiteRecusas())
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
     def test_conta_de_dispositivo_nao_entra_no_painel(self):
         backend = firebase_backend(dict(uid='pi', email='pi-001@iarah', dispositivo='pi-001'))
         with self.assertRaises(PermissionError):
             backend.current_user('s')
         self.assertNotIn('s', backend.sessions)
         backend._rest = Mock(return_value=dict(idToken='t', refreshToken='r', expiresIn='3600'))
-        self.assertIsNone(backend.authenticate('pi-001@iarah', 'senha'))
-        backend.db.reference.assert_not_called()   # nem registra "Login permitido"
+        self.assertIsNone(backend.authenticate('pi-001@iarah.dispositivo', 'senha'))
+        feitos = registros(backend)
+        self.assertEqual([r['evento'] for r in feitos], ['Login recusado'])   # nunca "Login permitido"
+        self.assertEqual(feitos[0]['motivo'], 'conta_dispositivo')
+        self.assertEqual(feitos[0]['email'], 'pi***@iarah.dispositivo')
 
     def test_usuario_comum_continua_entrando(self):
         self.assertEqual(firebase_backend().current_user('s')['role'], 'Visitante')
+
+
+class LoginRecusadoTests(unittest.TestCase):
+    """Recusas em logs/acessos: motivo e e-mail truncado, nunca a senha; até 30 por hora."""
+    SENHA = 'Senha-Secreta-123'
+
+    def setUp(self):
+        from services.firebase_backend import LimiteRecusas
+        self.relogio = [1_000.0]
+        patcher = patch.object(FirebaseBackend, 'recusas', LimiteRecusas(relogio=lambda: self.relogio[0]))
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    @staticmethod
+    def recusa_rest(codigo):
+        import io
+        import json
+        from urllib.error import HTTPError
+        corpo = io.BytesIO(json.dumps(dict(error=dict(message=codigo))).encode())
+        return HTTPError('https://identitytoolkit', 400, 'Bad Request', {}, corpo)
+
+    def backend_rest(self):
+        backend = firebase_backend()
+        backend.settings = Mock(web_api_key='k')
+        return backend
+
+    def test_motivos_do_firebase_auth(self):
+        backend = self.backend_rest()
+        casos = [('INVALID_LOGIN_CREDENTIALS', 'credenciais_invalidas'), ('EMAIL_NOT_FOUND', 'credenciais_invalidas'),
+                 ('USER_DISABLED', 'conta_desativada'),
+                 ('TOO_MANY_ATTEMPTS_TRY_LATER : Access to this account has been temporarily disabled', 'muitas_tentativas')]
+        for codigo, motivo in casos:
+            with patch('services.firebase_backend.urlopen', side_effect=self.recusa_rest(codigo)):
+                self.assertIsNone(backend.authenticate('igor@example.com', self.SENHA))
+            self.assertEqual(registros(backend)[-1]['motivo'], motivo, codigo)
+        self.assertEqual({r['email'] for r in registros(backend)}, {'ig***@example.com'})
+
+    def test_conta_desativada_na_verificacao_do_token(self):
+        backend = firebase_backend()
+        backend.auth.verify_id_token.side_effect = auth.UserDisabledError('desativada')
+        backend._rest = Mock(return_value=dict(idToken='t', refreshToken='r', expiresIn='3600'))
+        self.assertIsNone(backend.authenticate('igor@example.com', self.SENHA))
+        self.assertEqual(registros(backend)[-1]['motivo'], 'conta_desativada')
+
+    def test_senha_nunca_aparece_em_registro_nem_em_log(self):
+        import json
+        import logging
+        backend = self.backend_rest()
+        with self.assertLogs(level='DEBUG') as saida, \
+                patch('services.firebase_backend.urlopen', side_effect=self.recusa_rest('INVALID_PASSWORD')):
+            logging.getLogger().debug('marcador')
+            backend.authenticate('igor@example.com', self.SENHA)
+        texto = json.dumps(registros(backend)) + '\n'.join(saida.output)
+        self.assertNotIn(self.SENHA, texto)
+        self.assertNotIn('igor@', texto)
+
+    def test_email_truncado(self):
+        from services.firebase_backend import mascarar_email
+        self.assertEqual(mascarar_email('  Igor2014.IO@Gmail.com '), 'ig***@gmail.com')
+        self.assertEqual(mascarar_email('a@b.c'), 'a***@b.c')
+        for invalido in ('', 'sem-arroba', '@dominio.com', 'a@b@c', 'tem espaço@x.com', None):
+            self.assertEqual(mascarar_email(invalido), '(inválido)', invalido)
+        self.assertLessEqual(len(mascarar_email('ab@' + 'x'*200 + '.com')), 80)
+
+    def test_limite_de_30_por_hora_com_um_aviso(self):
+        backend = firebase_backend()
+        backend._rest = Mock(side_effect=PermissionError('x'))
+        for _ in range(40):
+            backend.authenticate('igor@example.com', self.SENHA)
+        eventos = [r['evento'] for r in registros(backend)]
+        self.assertEqual(eventos.count('Login recusado'), 30)
+        self.assertEqual(eventos[-1], 'Limite de registros de recusa atingido')
+        self.assertEqual(len(eventos), 31)
+        self.relogio[0] += 3600   # hora seguinte: volta a registrar
+        backend.authenticate('igor@example.com', self.SENHA)
+        self.assertEqual(registros(backend)[-1]['evento'], 'Login recusado')
+
+    def test_falha_ao_gravar_nao_muda_o_resultado(self):
+        backend = firebase_backend()
+        backend._rest = Mock(side_effect=PermissionError('x'))
+        backend.db.reference.return_value.push.side_effect = ConnectionError('rtdb fora')
+        self.assertIsNone(backend.authenticate('igor@example.com', self.SENHA))
+        backend._rest = Mock(return_value=dict(idToken='t', refreshToken='r', expiresIn='3600'))
+        self.assertEqual(backend.authenticate('u@example.com', 'ok')['user']['role'], 'Visitante')
+
+    def test_login_permitido_continua_igual(self):
+        backend = firebase_backend()
+        backend._rest = Mock(return_value=dict(idToken='t', refreshToken='r', expiresIn='3600'))
+        self.assertIsNotNone(backend.authenticate('u@example.com', 'ok'))
+        feitos = registros(backend)
+        self.assertEqual(feitos, [dict(email='u@example.com', evento='Login permitido', timestamp=feitos[0]['timestamp'])])
 
 
 class AcessosPorPeriodoTests(unittest.TestCase):

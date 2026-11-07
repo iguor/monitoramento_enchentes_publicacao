@@ -3,8 +3,10 @@ from datetime import datetime, timezone
 import json
 import logging
 from pathlib import Path
+from collections import deque
 import secrets
 import sys
+import threading
 import time
 from urllib.error import HTTPError, URLError
 from urllib.parse import urlencode
@@ -27,7 +29,49 @@ def push_prefix(ms):
     return ''.join(reversed(chars))
 
 
+class AcessoRecusado(PermissionError):
+    """Login recusado com o motivo registrado em logs/acessos (nunca a senha)."""
+    def __init__(self, motivo):
+        super().__init__('Acesso não permitido')
+        self.motivo = motivo
+
+
+MOTIVOS_REST = {'INVALID_LOGIN_CREDENTIALS': 'credenciais_invalidas', 'INVALID_PASSWORD': 'credenciais_invalidas',
+                'EMAIL_NOT_FOUND': 'credenciais_invalidas', 'INVALID_EMAIL': 'credenciais_invalidas',
+                'USER_DISABLED': 'conta_desativada', 'TOO_MANY_ATTEMPTS_TRY_LATER': 'muitas_tentativas',
+                'TOKEN_EXPIRED': 'sessao_expirada', 'INVALID_REFRESH_TOKEN': 'sessao_expirada'}
+RECUSAS_POR_HORA = 30
+
+
+def mascarar_email(email):
+    """ig***@gmail.com: dois primeiros caracteres e o domínio, até 80 caracteres; '(inválido)' fora do formato."""
+    email = str(email or '').strip().lower()
+    local, arroba, dominio = email.partition('@')
+    if not arroba or not local or not dominio or '@' in dominio or any(c.isspace() for c in email):
+        return '(inválido)'
+    return (local[:2] + '***@' + dominio)[:80]
+
+
+class LimiteRecusas:
+    """No máximo RECUSAS_POR_HORA registros de recusa por hora neste processo; ao atingir, um aviso e silêncio."""
+    def __init__(self, limite=RECUSAS_POR_HORA, janela_s=3600, relogio=time.time):
+        self.limite, self.janela_s, self.relogio = limite, janela_s, relogio
+        self.momentos, self.lock = deque(), threading.Lock()
+
+    def permitir(self):
+        """'registrar', 'aviso' (o primeiro além do limite) ou 'suprimir'."""
+        with self.lock:
+            agora = self.relogio()
+            while self.momentos and agora - self.momentos[0] >= self.janela_s:
+                self.momentos.popleft()
+            if len(self.momentos) > self.limite:
+                return 'suprimir'
+            self.momentos.append(agora)
+            return 'registrar' if len(self.momentos) <= self.limite else 'aviso'
+
+
 class FirebaseBackend:
+    recusas = LimiteRecusas()   # compartilhado pelas sessões do mesmo servidor do painel
     remote_accounts = True
     def __init__(self, settings=None):
         from firebase_admin import auth, db
@@ -52,9 +96,10 @@ class FirebaseBackend:
                     code = json.loads(exc.read()).get('error', {}).get('message', '')
                 except (ValueError, OSError):
                     code = ''
-                if code in ('INVALID_LOGIN_CREDENTIALS', 'INVALID_PASSWORD', 'EMAIL_NOT_FOUND',
-                            'USER_DISABLED', 'INVALID_EMAIL', 'TOKEN_EXPIRED', 'INVALID_REFRESH_TOKEN'):
-                    raise PermissionError('Acesso não permitido') from None
+                # TOO_MANY_ATTEMPTS_TRY_LATER pode vir com um texto depois do código (" : ...").
+                motivo = MOTIVOS_REST.get(code.split(' ')[0].split(':')[0])
+                if motivo:
+                    raise AcessoRecusado(motivo) from None
                 logging.warning('Firebase login: configuração REST recusada (HTTP 400).')
             raise ConnectionError('Firebase Authentication indisponível') from None
         except (URLError, OSError, ValueError):
@@ -73,9 +118,10 @@ class FirebaseBackend:
             stage = 'registro_acesso'
             self._log(user['email'], 'Login permitido')
             return {'token': token, 'user': user}
-        except PermissionError:
+        except PermissionError as exc:
             if token:
                 self.sessions.pop(token, None)
+            self._log_recusa(email, getattr(exc, 'motivo', 'verificacao_recusada'))
             return None
         except Exception as exc:
             logging.warning('Firebase login falhou: etapa=%s tipo=%s', stage, type(exc).__name__)
@@ -94,10 +140,16 @@ class FirebaseBackend:
             claims = self.auth.verify_id_token(session['id_token'], app=self.app, check_revoked=True)
             if claims.get('dispositivo') is not None:
                 # Conta de dispositivo (Raspberry -> API na nuvem): só envia dados, nunca entra no painel.
-                raise PermissionError('Conta de dispositivo')
+                raise AcessoRecusado('conta_dispositivo')
             return dict(uid=claims['uid'], email=claims.get('email', ''), name=claims.get('name') or claims.get('email', 'Usuário'),
                         role='ADM' if claims.get('admin') is True else 'Visitante')
-        except (self.auth.InvalidIdTokenError, self.auth.ExpiredIdTokenError, self.auth.RevokedIdTokenError, self.auth.UserDisabledError, PermissionError):
+        except self.auth.UserDisabledError:
+            self.sessions.pop(token, None)
+            raise AcessoRecusado('conta_desativada') from None
+        except AcessoRecusado:
+            self.sessions.pop(token, None)
+            raise
+        except (self.auth.InvalidIdTokenError, self.auth.ExpiredIdTokenError, self.auth.RevokedIdTokenError, PermissionError):
             self.sessions.pop(token, None)
             raise PermissionError('Acesso não permitido') from None
         except (KeyError, ValueError):
@@ -116,6 +168,21 @@ class FirebaseBackend:
         # Falha de auditoria não expõe tokens nem altera o resultado do login.
         try:
             self.db.reference('logs/acessos', app=self.app).push(dict(email=email, evento=event, timestamp=datetime.now(timezone.utc).isoformat()))
+        except Exception:
+            pass
+
+    def _log_recusa(self, email, motivo):
+        """Login recusado em logs/acessos: e-mail truncado e motivo; nunca a senha nem o token."""
+        decisao = self.recusas.permitir()
+        if decisao == 'suprimir':
+            return
+        registro = dict(email=mascarar_email(email), evento='Login recusado', motivo=motivo,
+                        timestamp=datetime.now(timezone.utc).isoformat())
+        if decisao == 'aviso':
+            registro = dict(email='', evento='Limite de registros de recusa atingido', motivo=f'mais de {self.recusas.limite} por hora',
+                            timestamp=registro['timestamp'])
+        try:
+            self.db.reference('logs/acessos', app=self.app).push(registro)
         except Exception:
             pass
 
@@ -142,7 +209,7 @@ class FirebaseBackend:
                 rows = query.start_at(push_prefix(start_ms)).end_at(end).limit_to_last(self.LOGS_MAX).get() or {}
         except Exception:
             raise ConnectionError('Não foi possível consultar os acessos') from None
-        return pd.DataFrame(list(rows.values()), columns=['timestamp', 'email', 'evento']).iloc[::-1]
+        return pd.DataFrame(list(rows.values()), columns=['timestamp', 'email', 'evento', 'motivo']).fillna('').iloc[::-1]
 
     def list_users(self, token):
         self._admin(token)
