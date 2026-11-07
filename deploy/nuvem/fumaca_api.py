@@ -37,7 +37,7 @@ def imagem(formato, cor, tamanho=(64, 64)):
 def chamar(url, metodo, caminho, token, corpo=None, tipo='application/json'):
     dados = json.dumps(corpo).encode() if isinstance(corpo, dict) else corpo
     pedido = urllib.request.Request(url+caminho, dados, method=metodo,
-                                    headers={'Authorization': 'Bearer '+token, 'Content-Type': tipo})
+                                    headers=dict({'Content-Type': tipo}, **({'Authorization': 'Bearer '+token} if token else {})))
     try:
         with urllib.request.urlopen(pedido, timeout=60) as resposta:
             return resposta.status, resposta.read().decode()[:300]
@@ -54,7 +54,7 @@ def login(chave):
         return json.load(resposta)['idToken']
 
 
-def principal(url):
+def principal(url, recusas=False):
     from firebase_support import Settings
     try:
         token = login(Settings.load().web_api_key)
@@ -63,7 +63,7 @@ def principal(url):
         return 1
     agora = datetime.now(timezone.utc).replace(microsecond=0)
     ms = int(agora.timestamp()*1000)
-    ident = 'fumaca-' + agora.strftime('%Y%m%dT%H%M%SZ')
+    ident = ('fumaca-recusa-' if recusas else 'fumaca-') + agora.strftime('%Y%m%dT%H%M%SZ')
     original = imagem('JPEG', (40, 90, 140), (320, 240))
     metadados = dict(id=ident, device_id=DISPOSITIVO, source='ia', source_name='teste de fumaça',
                      timestamp=agora.isoformat(), timestamp_ms=ms, timestamp_kind='processing',
@@ -78,15 +78,29 @@ def principal(url):
                      sampled_at=agora.isoformat(), source_mode='images', last_error='teste de fumaça')
     evento = dict(eventos=[dict(id=ident, timestamp_ms=ms, tipo='reinicio_sincronizador', severidade='info',
                                 mensagem='Teste de fumaça da API (B3)')])
-    passos = [
-        ('heartbeat', 204, lambda: chamar(url, 'POST', '/v1/heartbeat', token, heartbeat)),
-        ('configuração (ainda não semeada)', 404, lambda: chamar(url, 'GET', '/v1/configuracao', token)),
-        ('evento', 200, lambda: chamar(url, 'POST', '/v1/eventos', token, evento)),
-        ('análise', 201, lambda: chamar(url, 'POST', '/v1/analises', token, analise)),
-        ('original no bucket', 201, lambda: chamar(url, 'PUT', f'/v1/analises/{ident}/original', token, original, 'image/jpeg')),
-        ('análise repetida (idempotente)', 200, lambda: chamar(url, 'POST', '/v1/analises', token, analise)),
-        ('original repetido', 200, lambda: chamar(url, 'PUT', f'/v1/analises/{ident}/original', token, original, 'image/jpeg')),
-    ]
+    if recusas:
+        outro = dict(heartbeat, device_id='pi-001')
+        diferente = imagem('JPEG', (200, 30, 30), (320, 240))
+        alterada = dict(analise, metadados=dict(metadados, reason='conteúdo diferente com o mesmo id'))
+        passos = [
+            ('sem token', 401, lambda: chamar(url, 'POST', '/v1/heartbeat', '', heartbeat)),
+            ('corpo de outro dispositivo (pi-001)', 403, lambda: chamar(url, 'POST', '/v1/heartbeat', token, outro)),
+            ('análise', 201, lambda: chamar(url, 'POST', '/v1/analises', token, analise)),
+            ('reenvio igual', 200, lambda: chamar(url, 'POST', '/v1/analises', token, analise)),
+            ('mesmo id com conteúdo diferente', 409, lambda: chamar(url, 'POST', '/v1/analises', token, alterada)),
+            ('original com SHA diferente do declarado', 422,
+             lambda: chamar(url, 'PUT', f'/v1/analises/{ident}/original', token, diferente, 'image/jpeg')),
+        ]
+    else:
+        passos = [
+            ('heartbeat', 204, lambda: chamar(url, 'POST', '/v1/heartbeat', token, heartbeat)),
+            ('configuração (ainda não semeada)', 404, lambda: chamar(url, 'GET', '/v1/configuracao', token)),
+            ('evento', 200, lambda: chamar(url, 'POST', '/v1/eventos', token, evento)),
+            ('análise', 201, lambda: chamar(url, 'POST', '/v1/analises', token, analise)),
+            ('original no bucket', 201, lambda: chamar(url, 'PUT', f'/v1/analises/{ident}/original', token, original, 'image/jpeg')),
+            ('análise repetida (idempotente)', 200, lambda: chamar(url, 'POST', '/v1/analises', token, analise)),
+            ('original repetido', 200, lambda: chamar(url, 'PUT', f'/v1/analises/{ident}/original', token, original, 'image/jpeg')),
+        ]
     falhas = 0
     print(f'API: {url} · id do teste: {ident}')
     for nome, esperado, executar in passos:
@@ -101,4 +115,6 @@ def principal(url):
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument('--url', default=URL_PADRAO)
-    raise SystemExit(principal(parser.parse_args().url.rstrip('/')))
+    parser.add_argument('--recusas', action='store_true', help='testes de recusa (401, 403, 409, 422)')
+    args = parser.parse_args()
+    raise SystemExit(principal(args.url.rstrip('/'), args.recusas))
