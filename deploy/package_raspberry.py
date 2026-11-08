@@ -3,7 +3,7 @@
 - Conteúdo: os arquivos versionados do commit, byte a byte como estão no Git (fim de linha LF;
   o core.autocrlf do Windows não se aplica). Nada fora do Git entra.
 - Fora: raspberry/config.json (a configuração da Pi nunca é sobrescrita), credenciais, bancos,
-  dataset, entregáveis do Nathan, o modelo final (vai com enviar_raspberry.ps1 -ComModelo) e api/
+  dataset, entregáveis do Nathan, os dois .tflite (vão com enviar_raspberry.ps1 -ComModelo) e api/
   (roda no Cloud Run).
 - Dentro, na raiz: PACOTE.json (commit, data do commit, arquivos e SHA-256) e PACOTE.sha256, para
   conferir na Pi com `sha256sum -c PACOTE.sha256`.
@@ -30,8 +30,9 @@ FOLDERS = ('backend', 'deploy', 'ia', 'painel', '.streamlit', 'docs', 'raspberry
 ROOT_FILES = ('app.py', 'cloud_app.py', 'analysis_store.py', 'segmentation_media.py', 'firebase_support.py',
               'regras_alerta.py', 'contrato_medicao.py', 'requirements.txt', 'README.md')
 NEVER = ('raspberry/config.json', '.streamlit/secrets.toml', 'deploy/windows/config.local.json',
-         # Modelo final (82 MB): vai só com enviar_raspberry.ps1 -ComModelo, com SHA conferido na Pi.
-         'ia/unet_iarah_resnet_final.tflite')
+         # Modelos (final 82 MB, antigo 62 MB): vão só com enviar_raspberry.ps1 -ComModelo, com SHA
+         # conferido na Pi; o envio comum só confere o SHA dos instalados (pela 4G, cada MB conta).
+         'ia/unet_iarah_resnet_final.tflite', 'ia/unet_iarah_model.tflite')
 SECRET_PATTERNS = ('*.pyc', '*.log', '*.sqlite*', '*.db', '*.env', '*service-account*', '*firebase-adminsdk*')
 
 

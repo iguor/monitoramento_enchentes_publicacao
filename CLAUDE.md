@@ -60,7 +60,7 @@ Fase atual (31/10/2026): preparação do teste de campo de 7 dias, conforme o do
   `gh release download modelo-final-2026-10-28 -p model.weights.h5 -D ia\modelo_final_keras`
   `(Get-FileHash ia\modelo_final_keras\model.weights.h5 -Algorithm SHA256).Hash`. O arquivo está no `.gitignore`. Detalhes em `ia/modelo_final_keras/LEIAME.md`.
 - Conferir no Windows: `(Get-FileHash ia\unet_iarah_resnet_final.tflite -Algorithm SHA256).Hash` deve ser igual ao `sha256` do `.json` (comparação sem diferenciar maiúsculas).
-- Enviar para a Pi: `enviar_raspberry.ps1 -Destino igornathan@iarah-pi -ComModelo` (envia como `.part`, confere o SHA na Pi com `sha256sum -c` e só então renomeia). O pacote comum não leva o modelo final, para não reenviar 82 MB a cada envio.
+- Enviar para a Pi: `enviar_raspberry.ps1 -Destino igornathan@iarah-pi -ComModelo` envia os dois modelos (final e antigo) como `.part`, confere o SHA na Pi com `sha256sum -c` e só então renomeia. O pacote comum (~3 MB) não leva nenhum `.tflite`: só confere na Pi o SHA dos modelos instalados contra os contratos e o `PACOTE.sha256`. O script não reinicia serviços; no fim mostra o reinício controlado dos quatro.
 - Testes com os modelos reais (pulados no `.venv`): `.venv-otimizar\Scripts\python.exe -m unittest ia.tests.test_modelo_real -v`.
 
 ## Firebase

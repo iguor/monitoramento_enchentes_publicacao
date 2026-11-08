@@ -64,7 +64,7 @@ class RaspberrySetupTests(unittest.TestCase):
                      'raspberry/config.json','backend/runtime/received.sqlite3','some-service-account.json',
                      'ia/Imagens/foto.jpg','ia/Masks_Convert/foto.png','ia/Masks_RGB/foto.png','ia/Masks_RGB_TCC/foto.png'):
             self.assertFalse(include(ROOT/name),name)
-        for name in ('ia/unet_iarah_model.tflite','ia/benchmark.py','cloud_app.py','raspberry/vision_source.py'):
+        for name in ('ia/unet_iarah_model.json','ia/benchmark.py','cloud_app.py','raspberry/vision_source.py'):
             self.assertTrue(include(ROOT/name),name)
 
     def test_package_comes_from_commit_with_lf_and_manifest(self):
@@ -83,8 +83,10 @@ class RaspberrySetupTests(unittest.TestCase):
         tracked={p for p in git('ls-tree','-r','--name-only','-z','HEAD').decode().split('\0') if p}
         self.assertTrue(names<=tracked)                                   # nada fora do Git
         self.assertEqual(names,{p for p in tracked if selected(p)})
-        for name in ('raspberry/config.json','api/main.py','ia/unet_iarah_resnet_final.tflite'):
+        for name in ('raspberry/config.json','api/main.py','ia/unet_iarah_resnet_final.tflite','ia/unet_iarah_model.tflite'):
             self.assertNotIn(name,files)
+        for name in ('ia/unet_iarah_resnet_final.json','ia/unet_iarah_model.json'):   # contratos (SHA) vão sempre
+            self.assertIn(name,files)
         self.assertIn('raspberry/main.py',files)
         for name in names:                                                  # byte a byte como no Git (LF)
             self.assertEqual(files[name],git('show','HEAD:'+name),name)
