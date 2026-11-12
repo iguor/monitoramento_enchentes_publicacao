@@ -7,12 +7,15 @@ original_sha256, imagem_url, timestamp_ms em alertas)."""
 from datetime import datetime, timezone
 import hashlib
 import json
+import logging
 import time
 
 from regras_alerta import avaliar
 from api.notificacao import NotificadorNulo
 
+log = logging.getLogger('iarah.api')
 PREVIEWS_KEPT = 4
+NOTIFICACAO_PRIVADA = 'notificacao_email'   # destinatários: só a API lê; não volta para a Pi
 SUMMARY_FIELDS = ('id', 'timestamp', 'timestamp_ms', 'acquisition', 'source_name', 'water_fraction', 'inference_ms',
                   'model_name', 'model_sha256', 'calibrated', 'reason')
 
@@ -31,6 +34,10 @@ class Indisponivel(RuntimeError):
 
 class Invalido(ValueError):
     """Conteúdo coerente na forma, mas recusado pela regra (HTTP 422)."""
+
+
+class MuitosPedidos(RuntimeError):
+    """Limite de frequência de uma ação do painel (HTTP 429)."""
 
 
 def resumo_de(metadados):
@@ -155,14 +162,23 @@ class Servico:
         def avaliar_estado(estado):
             estado = estado or {}
             if estado.get('medicao_id') == nome:          # reenvio depois de queda: mesma decisão
-                decisao.update(disparou=bool(estado.get('disparou')), fora_de_ordem=False)
+                decisao.update(disparou=bool(estado.get('disparou')), normalizou=bool(estado.get('normalizou')),
+                               alerta_id=estado.get('alerta_id'), fora_de_ordem=False)
                 return estado
             if ts < estado.get('timestamp_ms', 0):       # mais antiga que o estado: não mexe no alerta
-                decisao.update(disparou=False, fora_de_ordem=True)
+                decisao.update(disparou=False, normalizou=False, fora_de_ordem=True)
                 return estado
-            disparou, ativo = avaliar(nivel, limite, config['hysteresis_cm'], estado.get('ativo', 0))
-            decisao.update(disparou=disparou, fora_de_ordem=False)
-            return dict(ativo=ativo, timestamp_ms=ts, medicao_id=nome, disparou=disparou)
+            anterior = estado.get('ativo', 0)
+            disparou, ativo = avaliar(nivel, limite, config['hysteresis_cm'], anterior)
+            normalizou = bool(anterior) and not ativo
+            alerta_id = nome if disparou else estado.get('alerta_id')
+            decisao.update(disparou=disparou, normalizou=normalizou, alerta_id=alerta_id, fora_de_ordem=False)
+            novo = dict(ativo=ativo, timestamp_ms=ts, medicao_id=nome, disparou=disparou)
+            if normalizou:
+                novo['normalizou'] = True
+            if alerta_id and (ativo or normalizou):
+                novo['alerta_id'] = alerta_id   # id do alerta em curso: o aviso de normalização aponta para ele
+            return novo
 
         self.repo.transacao(f'estado_alerta/{dispositivo}', avaliar_estado)
         analysis = dados.get('analysis', {})
@@ -176,11 +192,23 @@ class Servico:
                                      temperatura_cpu=dados.get('cpu_temperature_c'),
                                      condicao_luminosidade=dados.get('lighting_condition'), origem=dados.get('source'))
         gravacoes = {}
+        com_fila = getattr(self.notificador, 'com_fila', False)
         if decisao['disparou']:
             alerta = dict(id=nome, id_medicao=nome, nivel_cm=nivel, timestamp_alerta=dados['timestamp'],
                           timestamp=dados['timestamp'], timestamp_ms=ts, mensagem='Nível crítico atingido')
-            alerta['notificacao_status'] = self.notificador.notificar(dispositivo, alerta)
+            if com_fila:
+                # Alerta e entrada da fila de e-mail no mesmo update: uma queda depois dele não perde o envio.
+                alerta['notificacao_status'] = 'pendente'
+                gravacoes.update(self.notificador.enfileirar(dispositivo, 'alerta', nome, ts,
+                                                             dict(nivel_cm=nivel, limite_cm=limite))[1])
+            else:
+                alerta['notificacao_status'] = self.notificador.notificar(dispositivo, alerta)
             gravacoes[f'alertas/{dispositivo}/{nome}'] = alerta
+        if com_fila and decisao.get('normalizou') and decisao.get('alerta_id'):
+            alerta_id = decisao['alerta_id']
+            gravacoes.update(self.notificador.enfileirar(dispositivo, 'normalizado', alerta_id, ts, dict(nivel_cm=nivel))[1])
+            gravacoes[f'alertas/{dispositivo}/{alerta_id}/normalizado_em'] = dados['timestamp']
+            gravacoes[f'alertas/{dispositivo}/{alerta_id}/normalizado_medicao'] = nome
         if decisao['fora_de_ordem'] or bool(dados.get('alert_triggered')) != decisao['disparou']:
             tipo = 'medicao_fora_de_ordem' if decisao['fora_de_ordem'] else 'alerta_divergente'
             gravacoes[f'eventos/{dispositivo}/api-{tipo}-{nome}'] = dict(
@@ -190,13 +218,46 @@ class Servico:
         # Medição por último: marca a conclusão (o reenvio refaz alerta e evento com as mesmas chaves).
         gravacoes[caminho] = registro
         self.repo.atualizar('/', gravacoes)
+        self.processar_notificacoes(dispositivo)
         return dict(id=nome, device_id=dispositivo, duplicada=False, alerta=decisao['disparou']), True
+
+    def processar_notificacoes(self, dispositivo):
+        """Envia o que estiver vencido na fila de e-mail; uma falha aqui nunca derruba o pedido da Pi."""
+        if not getattr(self.notificador, 'com_fila', False):
+            return
+        try:
+            self.notificador.processar(dispositivo)
+        except Exception as exc:
+            log.warning('Fila de notificações de %s não processada (%s)', dispositivo, type(exc).__name__)
+
+    def alerta_teste(self, dispositivo, uid):
+        """Alerta marcado como teste, pelo mesmo caminho do alerta real (fila + SMTP). Devolve o resultado do envio."""
+        if not getattr(self.notificador, 'com_fila', False):
+            raise Indisponivel('Notificação por e-mail não configurada nesta API')
+        if self.repo.ler(f'configuracoes/{dispositivo}/revision') is None:
+            raise NaoEncontrado('Dispositivo sem configuração')
+        if not self.notificador.teste_liberado(dispositivo):
+            raise MuitosPedidos('Aguarde 1 minuto entre alertas de teste')
+        ms = self.agora_ms()
+        nome = f'teste-{ms}'
+        momento = datetime.fromtimestamp(ms/1000, timezone.utc).isoformat()
+        alerta = dict(id=nome, teste=True, timestamp_alerta=momento, timestamp=momento, timestamp_ms=ms,
+                      mensagem='Alerta de teste enviado pelo painel', solicitado_por=uid, notificacao_status='pendente')
+        chave, fila = self.notificador.enfileirar(dispositivo, 'teste', nome, ms)
+        self.repo.atualizar('/', {f'alertas/{dispositivo}/{nome}': alerta, **fila})
+        status = self.notificador.processar_chave(dispositivo, chave)
+        final = self.repo.ler(f'alertas/{dispositivo}/{nome}') or {}
+        return dict(id=nome, device_id=dispositivo, notificacao_status=status or final.get('notificacao_status'),
+                    latencia_ms=final.get('notificacao_latencia_ms'), erro=final.get('notificacao_erro', ''),
+                    destinatarios=len(self.notificador.destinatarios(dispositivo)))
 
     # ---------- heartbeat, eventos e configuração ----------
 
     def receber_heartbeat(self, dispositivo, dados):
         """Mesmo formato de hoje em dispositivos/{d}: a amostra e o horário de chegada (do servidor)."""
         self.repo.gravar(f'dispositivos/{dispositivo}', dict(dados, received_at=self.agora_iso()))
+        # O heartbeat (60 s) é o relógio dos reenvios de e-mail: sem pedido, o Cloud Run não processa nada.
+        self.processar_notificacoes(dispositivo)
 
     def receber_eventos(self, dispositivo, eventos):
         """Um update com todos os eventos do lote; o id vem da Pi, então o reenvio não duplica."""
@@ -210,6 +271,7 @@ class Servico:
         atual = self.repo.ler(f'configuracoes/{dispositivo}')
         if not atual:
             raise NaoEncontrado('Configuração ainda não semeada')
+        atual.pop(NOTIFICACAO_PRIVADA, None)
         return atual
 
     def configuracao_inicial(self, dispositivo, dados):

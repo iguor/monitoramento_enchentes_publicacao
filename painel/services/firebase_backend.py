@@ -164,6 +164,11 @@ class FirebaseBackend:
             raise PermissionError('Acesso não permitido')
         return user
 
+    def id_token(self, token):
+        """ID token do Firebase Auth desta sessão (renovado se preciso), para chamar a API na nuvem como o próprio usuário."""
+        self.current_user(token)
+        return self.sessions[token]['id_token']
+
     def _log(self, email, event):
         # Falha de auditoria não expõe tokens nem altera o resultado do login.
         try:

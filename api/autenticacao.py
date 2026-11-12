@@ -18,6 +18,7 @@ class ErroPermissao(Exception):
 class Identidade:
     uid: str
     dispositivo: Optional[str]
+    admin: bool = False
 
 
 class Verificador(Protocol):
@@ -39,7 +40,7 @@ class VerificadorFirebase:
             dados = auth.verify_id_token(token, app=self.app, clock_skew_seconds=10)
         except Exception:
             raise ErroAutenticacao('Token inválido ou expirado') from None
-        return Identidade(uid=dados['uid'], dispositivo=dados.get(CLAIM))
+        return Identidade(uid=dados['uid'], dispositivo=dados.get(CLAIM), admin=dados.get('admin') is True)
 
 
 def dispositivo_do_cabecalho(cabecalho, verificador):
@@ -51,3 +52,17 @@ def dispositivo_do_cabecalho(cabecalho, verificador):
     if not isinstance(dispositivo, str) or not re.fullmatch(r'[A-Za-z0-9_-]{1,100}', dispositivo):
         raise ErroPermissao('Usuário sem vínculo com um dispositivo')
     return dispositivo
+
+
+def _token(cabecalho):
+    if not cabecalho or not cabecalho.startswith('Bearer ') or len(cabecalho) > 4096:
+        raise ErroAutenticacao('Envie Authorization: Bearer <ID token>')
+    return cabecalho[7:].strip()
+
+
+def administrador_do_cabecalho(cabecalho, verificador):
+    """Usuário do painel com perfil ADM (claim admin=True, o mesmo do painel) -> uid. Conta de dispositivo: 403."""
+    identidade = verificador.verificar(_token(cabecalho))
+    if identidade.dispositivo is not None or not identidade.admin:
+        raise ErroPermissao('Ação exclusiva do perfil ADM do painel')
+    return identidade.uid

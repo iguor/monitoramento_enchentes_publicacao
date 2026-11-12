@@ -189,6 +189,10 @@ class Configuracao(Modelo):
         return validate(valor)
 
 
+class AlertaTeste(Modelo):
+    device_id: Id
+
+
 class Confirmacao(Modelo):
     revision: Annotated[str, Field(min_length=1, max_length=100)]
     aplicada_em: Horario

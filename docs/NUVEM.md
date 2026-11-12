@@ -36,6 +36,10 @@ Todas as `/v1/*` exigem `Authorization: Bearer <ID token>` de um usuário com a 
 | `GET /v1/configuracao` | `If-None-Match: "<revision>"` | 200 + `ETag` · 304 · 404 |
 | `PUT /v1/configuracao/inicial` | configuração local | 201 · 409 (já existe) |
 | `POST /v1/configuracao/confirmacao` | `{revision, aplicada_em}` | 204 · 404 |
+| `POST /v1/alertas/teste` | `{device_id}` ≤ 512 B; token de usuário **ADM do painel** (claim `admin`), não de dispositivo | 201 `{notificacao_status, latencia_ms, destinatarios}` · 403 · 404 · 429 (1 por minuto) · 503 (sem SMTP) |
+
+Alertas por e-mail (SMTP do Gmail, senha no Secret Manager), fila de reenvio, anti-spam e roteiro de
+deploy: `docs/CAMPO_7DIAS.md`. `GET /v1/configuracao` nunca devolve `notificacao_email` (destinatários) à Pi.
 
 Erros: `{"erro": "..."}`, sem ecoar o conteúdo recebido. Falha do Firebase → 503 "Armazenamento indisponível".
 

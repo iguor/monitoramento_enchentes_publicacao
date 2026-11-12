@@ -11,7 +11,7 @@ def load_secrets():
         return
     for name in ('MONITORAMENTO_AUTH','MONITORAMENTO_FONTE','MONITORAMENTO_DEVICE_ID',
                  'PROTOTIPO_USUARIO','PROTOTIPO_SENHA','FIREBASE_PROJECT_ID','FIREBASE_DATABASE_URL',
-                 'FIREBASE_WEB_API_KEY','FIREBASE_STORAGE_BUCKET'):
+                 'FIREBASE_WEB_API_KEY','FIREBASE_STORAGE_BUCKET','IARAH_API_URL'):
         if name in values:
             os.environ[name]=str(values[name])
     account=values.get('firebase_service_account')

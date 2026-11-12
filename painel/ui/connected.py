@@ -68,9 +68,56 @@ def remote_configuration(client, backend, token):
                 saved = client.save_configuration(current['revision'], current['interval_seconds'], current['critical_level_cm'], calibration)
                 st.session_state[key] = saved
                 st.success('Calibração salva para as próximas análises do coletor.')
+        if hasattr(client, 'send_test_alert'):
+            email_alerts(client)
         configuration_status(client)
     except ValueError as exc:
         st.error(str(exc))
+
+
+def email_alerts(client):
+    """Destinatários dos alertas por e-mail (configuracoes/{d}/notificacao_email) e o alerta de teste (só ADM)."""
+    with st.expander('Alertas por e-mail'):
+        st.write('A API na nuvem envia um e-mail quando um alerta de nível é criado (no máximo 1 a cada 15 min por '
+                 'dispositivo) e outro quando o nível volta ao normal. Até 5 destinatários, um por linha.')
+        try:
+            atual = client.notification_settings()
+        except (ConnectionError, OSError):
+            st.warning('Não foi possível ler os destinatários agora.')
+            return
+        with st.form('email_recipients'):
+            texto = st.text_area('Destinatários', '\n'.join(atual['destinatarios']), height=110)
+            salvar = st.form_submit_button('Salvar destinatários')
+        if salvar:
+            try:
+                valor = client.save_notification_recipients(texto)
+                st.success(f"{len(valor['destinatarios'])} destinatário(s) salvo(s). A configuração do coletor não muda.")
+            except ValueError as exc:
+                st.error(str(exc))
+            except ConnectionError as exc:
+                st.warning(str(exc))
+        if not atual['destinatarios'] and not salvar:
+            st.info('Nenhum destinatário cadastrado: os alertas ficam registrados, sem e-mail.')
+        if st.button('Enviar alerta de teste'):
+            try:
+                with st.spinner('Enviando pela API na nuvem...'):
+                    resultado = client.send_test_alert()
+            except ValueError as exc:
+                st.error(str(exc))
+                return
+            except ConnectionError as exc:
+                st.warning(str(exc))
+                return
+            status = resultado.get('notificacao_status')
+            if status == 'enviada':
+                latencia = resultado.get('latencia_ms')
+                st.success(f"Alerta de teste enviado a {resultado.get('destinatarios', 0)} destinatário(s)"
+                           + (f" em {latencia/1000:.1f} s." if isinstance(latencia, (int, float)) else '.'))
+            elif status == 'sem_destinatarios':
+                st.warning('Alerta de teste registrado, mas não há destinatários cadastrados.')
+            else:
+                st.error(f"Alerta de teste registrado com notificação '{status}'. {resultado.get('erro', '')}".strip())
+            st.caption('O teste aparece em Logs > Alertas, marcado como teste.')
 
 
 @st.fragment(run_every="10s")

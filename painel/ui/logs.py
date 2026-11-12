@@ -15,6 +15,9 @@ from ui.components import csv_bytes, table
 from ui.periodo import BRASILIA
 
 TTL_S = 60
+NOTIFICACAO = {'enviada': 'enviada', 'pendente': 'reenvio pendente', 'parcial': 'parcial', 'falhou': 'falhou',
+               'suprimida': 'suprimida (anti-spam)', 'sem_destinatarios': 'sem destinatários',
+               'nao_configurada': 'não configurada'}
 FECHADO_MS = 10*60*1000
 
 
@@ -53,15 +56,22 @@ def _alertas(client, backend, token, start_ms, end_ms, signature):
         rows = [dict(r, timestamp_ms=int(pd.Timestamp(r['timestamp']).timestamp()*1000), id_medicao=r['id'],
                      mensagem='Nível crítico atingido') for r in readings if r.get('alert_triggered')]
     rows = [r for r in rows if start_ms <= r.get('timestamp_ms', 0) <= end_ms]
-    frame = pd.DataFrame([[_horario(r['timestamp_ms']), r.get('id_medicao', r.get('id')), r.get('nivel_cm'),
-                           r.get('mensagem', ''), r.get('notificacao_status', '')] for r in rows],
-                         columns=['Horário (Brasília)', 'Medição', 'Nível (cm)', 'Mensagem', 'Notificação'])
+    latencia = lambda r: round(r['notificacao_latencia_ms']/1000, 1) if isinstance(r.get('notificacao_latencia_ms'), (int, float)) else None
+    frame = pd.DataFrame([[_horario(r['timestamp_ms']), 'Teste' if r.get('teste') else 'Nível',
+                           r.get('id_medicao', r.get('id')), r.get('nivel_cm'), r.get('mensagem', ''),
+                           NOTIFICACAO.get(r.get('notificacao_status', ''), r.get('notificacao_status', '')),
+                           latencia(r), r.get('notificacao_erro', ''),
+                           NOTIFICACAO.get(r.get('normalizacao_status', ''), r.get('normalizacao_status', ''))] for r in rows],
+                         columns=['Horário (Brasília)', 'Tipo', 'Medição', 'Nível (cm)', 'Mensagem', 'Notificação',
+                                  'Latência do e-mail (s)', 'Erro do envio', 'Aviso de normalização'])
     if frame.empty:
         st.info('Nenhum alerta neste período. Alertas de nível exigem calibração física confirmada.')
     else:
         table(frame)
         _export(frame, 'alertas', start_ms, end_ms)
-    st.caption('Notificação "nao_configurada": o alerta foi registrado, mas nenhum canal (e-mail) está ativo.')
+    st.caption('Notificação por e-mail: enviada, reenvio pendente, parcial (parte dos destinatários falhou), falhou, '
+               'suprimida (limite de 1 e-mail a cada 15 min), sem destinatários ou não configurada (sem e-mail na API). '
+               'Latência: da captura (ou do pedido de teste) até o envio.')
 
 
 def _acessos(client, backend, token, start_ms, end_ms, signature):

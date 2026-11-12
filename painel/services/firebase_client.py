@@ -295,6 +295,58 @@ class FirebaseClient:
             return result
         return self._reference('configuracoes/'+self.device).transaction(update)
 
+    # ---- alertas por e-mail (destinatários só no RTDB; a API não os devolve à Pi)
+    def notification_settings(self):
+        self.backend._admin(self.token)
+        valor = self._get(f'configuracoes/{self.device}/notificacao_email') or {}
+        return dict(destinatarios=list(valor.get('destinatarios') or []), atualizado_em=valor.get('atualizado_em', ''))
+
+    def save_notification_recipients(self, texto):
+        """Grava a lista validada sem mudar a revisão da configuração (a Pi não reaplica nada)."""
+        sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+        from api.notificacao import validar_destinatarios
+        user = self.backend._admin(self.token)
+        lista = validar_destinatarios(texto)
+        resultado = {}
+
+        def gravar(atual):
+            if not atual or 'revision' not in atual:
+                raise ValueError('Configuração do dispositivo ainda não sincronizada.')
+            resultado['valor'] = dict(destinatarios=lista, atualizado_em=datetime.now(timezone.utc).isoformat(),
+                                      atualizado_por=user.get('email', ''))
+            return dict(atual, notificacao_email=resultado['valor'])
+        try:
+            self._reference('configuracoes/'+self.device).transaction(gravar)
+        except (ValueError, PermissionError):
+            raise
+        except Exception:
+            raise ConnectionError('Não foi possível salvar os destinatários') from None
+        return resultado['valor']
+
+    def send_test_alert(self):
+        """POST /v1/alertas/teste na API do Cloud Run com o ID token do ADM: mesmo caminho do alerta real."""
+        import json
+        from urllib.error import HTTPError, URLError
+        from urllib.parse import urlsplit
+        from urllib.request import Request, urlopen
+        self.backend._admin(self.token)
+        base = os.environ.get('IARAH_API_URL', '').strip().rstrip('/')
+        partes = urlsplit(base)
+        if partes.scheme != 'https' or not partes.hostname or not partes.hostname.endswith('.run.app') or partes.path or partes.query:
+            raise ValueError('Configure IARAH_API_URL (https://...run.app) nos Secrets do painel.')
+        pedido = Request(base + '/v1/alertas/teste', data=json.dumps({'device_id': self.device}).encode(), method='POST',
+                         headers={'Content-Type': 'application/json', 'Authorization': 'Bearer ' + self.backend.id_token(self.token)})
+        try:
+            with urlopen(pedido, timeout=40) as resposta:   # partida a frio + SMTP
+                return json.load(resposta)
+        except HTTPError as exc:
+            mensagens = {401: 'Sessão expirada; entre novamente.', 403: 'Ação exclusiva do perfil ADM.',
+                         404: 'Dispositivo sem configuração na nuvem.', 429: 'Aguarde 1 minuto entre alertas de teste.',
+                         503: 'E-mail não configurado na API (segredo SMTP) ou Firebase indisponível.'}
+            raise ValueError(mensagens.get(exc.code, f'API respondeu HTTP {exc.code}.')) from None
+        except (URLError, OSError, ValueError):
+            raise ConnectionError('API na nuvem indisponível') from None
+
     # "Coletor conectado": heartbeat recebido há até 150 s. Cobre o modo direto (a cada 15 s) e o modo
     # cloud_run da B4 (a cada 60 s, com folga para um reenvio e a partida a frio do Cloud Run).
     LIMITE_ATIVO_S = 150
