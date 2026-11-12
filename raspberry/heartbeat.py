@@ -6,7 +6,13 @@ import math
 from pathlib import Path
 import threading
 import shutil
+import time
 from urllib.request import Request, urlopen
+
+import energia
+import relogio
+
+TENSAO_A_CADA_S = 60
 
 
 def temperature(path=Path('/sys/class/thermal/thermal_zone0/temp')):
@@ -18,10 +24,12 @@ def temperature(path=Path('/sys/class/thermal/thermal_zone0/temp')):
 
 
 class Heartbeat:
-    def __init__(self, token_path):
+    def __init__(self, token_path, ler_tensao=energia.ler, hora_sincronizada=relogio.sincronizado, monotonico=time.monotonic):
         self.token_path = Path(token_path)
         self.lock = threading.Lock()
         self.snapshot = None
+        self.ler_tensao, self.hora_sincronizada, self.monotonico = ler_tensao, hora_sincronizada, monotonico
+        self._tensao, self._tensao_em = {}, None
         self.stop = threading.Event()
         self.thread = threading.Thread(target=self.run, daemon=True)
 
@@ -51,6 +59,17 @@ class Heartbeat:
     def start(self):
         self.thread.start()
 
+    def system_fields(self):
+        """Relógio sincronizado (a cada envio, barato) e get_throttled (no máximo a cada 60 s)."""
+        agora = self.monotonico()
+        if self._tensao_em is None or agora - self._tensao_em >= TENSAO_A_CADA_S:
+            self._tensao, self._tensao_em = energia.campos(self.ler_tensao()), agora
+        campos = dict(self._tensao)
+        sincronizado = self.hora_sincronizada()
+        if sincronizado is not None:
+            campos['horario_confiavel'] = sincronizado
+        return campos
+
     def run(self):
         while not self.stop.is_set():
             with self.lock:
@@ -58,6 +77,7 @@ class Heartbeat:
             if data and data['api_url']:
                 endpoint = data.pop('api_url')
                 data['cpu_c'] = temperature()
+                data.update(self.system_fields())
                 try:
                     secret = self.token_path.read_text().strip()
                     request = Request(endpoint.rstrip('/')+'/heartbeat', data=json.dumps(data).encode(),

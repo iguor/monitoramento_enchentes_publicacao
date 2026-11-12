@@ -4,6 +4,7 @@ from datetime import datetime,timezone
 import hashlib
 import json
 import logging
+import os
 from pathlib import Path
 import subprocess
 import time
@@ -47,16 +48,43 @@ def ntp_synchronized():
     return {'yes': True, 'no': False}.get(output)
 
 
+def fsync_dir(path):
+    """fsync de uma pasta (a entrada de um arquivo novo ou renomeado só é durável assim). No Windows não há
+    como abrir uma pasta para fsync; lá a função não faz nada."""
+    if os.name != 'posix':
+        return
+    descriptor = os.open(path, os.O_RDONLY | getattr(os, 'O_DIRECTORY', 0))
+    try:
+        os.fsync(descriptor)
+    finally:
+        os.close(descriptor)
+
+
 def save_original(content, folder, identifier, moment):
-    """Grava o original de forma atômica; devolve o caminho relativo a partir de 'originais'."""
+    """Grava o original de forma atômica e durável; devolve o caminho relativo a partir de 'originais'.
+
+    Ordem: dados no temporário + fsync do arquivo; fsync da pasta (entrada do temporário); rename; fsync da
+    pasta (entrada final). Sem isso, um corte de energia logo depois da captura deixava o JPEG com 0 bytes
+    (11/11/2026 06:38:09 e 08/11/2026 00:23:11): o rename chegava ao cartão antes dos dados.
+    Pasta do dia nova: fsync também da pasta 'originais', que ganhou a entrada dela."""
     day = moment.strftime('%Y-%m-%d')
     target = Path(folder) / day / f'{identifier}.jpg'
+    new_day = not target.parent.exists()
     target.parent.mkdir(parents=True, exist_ok=True)
+    if new_day:
+        fsync_dir(target.parent.parent)
     temporary = target.with_suffix('.jpg.tmp')
-    with open(temporary, 'wb') as handle:
-        handle.write(content)
-        handle.flush()
-    temporary.replace(target)
+    try:
+        with open(temporary, 'wb') as handle:
+            handle.write(content)
+            handle.flush()
+            os.fsync(handle.fileno())
+        fsync_dir(target.parent)
+        temporary.replace(target)
+        fsync_dir(target.parent)
+    except BaseException:
+        temporary.unlink(missing_ok=True)
+        raise
     return f'originais/{day}/{identifier}.jpg'
 
 

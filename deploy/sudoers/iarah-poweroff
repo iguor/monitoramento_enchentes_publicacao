@@ -1,0 +1,9 @@
+# /etc/sudoers.d/iarah-poweroff (IARAH, teste de campo): desligar pelo celular para trocar o powerbank.
+# Só este comando, exatamente com este argumento, sem senha. Nada mais muda nas permissões de sudo.
+# Instalar (Igor, na Pi):
+#   sudo visudo -cf deploy/sudoers/iarah-poweroff
+#   sudo install -m 0440 -o root -g root deploy/sudoers/iarah-poweroff /etc/sudoers.d/iarah-poweroff
+#   sudo visudo -c
+# Usar (celular, por ssh):  ssh igornathan@iarah-pi sudo -n systemctl poweroff
+# Remover depois do campo:  sudo rm /etc/sudoers.d/iarah-poweroff
+igornathan ALL=(root) NOPASSWD: /usr/bin/systemctl poweroff

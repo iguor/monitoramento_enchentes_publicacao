@@ -17,6 +17,7 @@ from storage import Storage
 from sync import synchronize
 from heartbeat import Heartbeat
 from retention import scheduled as retention_check
+import relogio
 
 SYNC_INTERVAL_SECONDS = 15
 
@@ -65,7 +66,16 @@ def run_cycles(config, store, path, interval_override, stop, heartbeat=None, onc
     O intervalo conta do início de um ciclo ao início do seguinte, com relógio monotônico
     (sem alinhar ao relógio de parede, que o NTP pode saltar). Um ciclo mais longo que o
     intervalo faz a próxima captura começar logo em seguida, sem recuperar as perdidas.
-    Devolve 1 se o modo --once falhar; senão 0."""
+    Devolve 1 se o modo --once falhar; senão 0.
+
+    Primeira captura depois do início do processo: espera até 90 s pelo acerto de hora (a Pi não tem
+    RTC). Sem acerto, captura assim mesmo e marca horario_confiavel=False. Só essa espera muda a agenda."""
+    if config.get('source_mode', 'synthetic') != 'synthetic':
+        sincronizado, esperou = relogio.aguardar(stop)
+        if sincronizado is False:
+            logging.warning('Relógio sem acerto depois de %.0f s; capturas marcadas com horario_confiavel=false até o acerto', esperou)
+        elif esperou >= 1:
+            logging.info('Relógio sincronizado depois de %.0f s de espera; iniciando as capturas', esperou)
     planned = time.monotonic()
     while not stop.is_set():
         try:
@@ -126,6 +136,7 @@ def collect(config, store):
     mode = config.get('source_mode', 'synthetic')
     extra = {}
     captured_at = datetime.now(timezone.utc).isoformat()
+    config['_horario_confiavel'] = relogio.sincronizado()
     if mode == 'synthetic':
         level = level_for(config['scenario'], cycle)
         content = make_image(level)
@@ -140,7 +151,8 @@ def collect(config, store):
         analysis_store.save(output, config.get('firebase_project_id','iarah-c569a'),config['device_id'],
                             config.get('_source_name','Imagem local'),
                             config.get('analysis_database',analysis_store.DATABASE),
-                            processing_site='raspberry',acquisition=acquisition)
+                            processing_site='raspberry',acquisition=acquisition,
+                            horario_confiavel=config['_horario_confiavel'])
         config['_last_analysis'] = captured_at
         config['_last_water_fraction'] = output['analysis']['water_fraction']
         config['_analysis_pending'] = analysis_store.summary(config.get('firebase_project_id','iarah-c569a'),config['device_id'],

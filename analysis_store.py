@@ -20,13 +20,18 @@ def connection(database=DATABASE):
             project_id TEXT, device_id TEXT, id TEXT, metadata TEXT NOT NULL,
             result TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'pending',
             PRIMARY KEY(project_id,device_id,id))''')
+        # Fila por status: sem ele cada COUNT/SELECT de pendentes lia o banco inteiro (860 MB em 10/11/2026,
+        # 2,2 s de CPU por consulta no sincronizador). Num banco grande a criação é lenta: fazer com os serviços
+        # parados (deploy/manutencao_banco.py --indice) ou começar com banco novo (--arquivar).
+        db.execute('CREATE INDEX IF NOT EXISTS analyses_fila ON analyses (project_id, device_id, status)')
         with db:
             yield db
     finally:
         db.close()
 
 
-def save(result, project, device, source_name, database=DATABASE, processing_site='panel', acquisition='upload'):
+def save(result, project, device, source_name, database=DATABASE, processing_site='panel', acquisition='upload',
+         horario_confiavel=None):
     identifier(device); identifier(result['id'])
     details=result['analysis']
     for field, maximum in [('image_base64',1_000_000),('mask_base64',200_000),('overlay_base64',200_000)]:
@@ -46,6 +51,9 @@ def save(result, project, device, source_name, database=DATABASE, processing_sit
             metadata[field]=details[field]
     if result.get('capture'):
         metadata['capture']=result['capture']
+    if horario_confiavel is not None:
+        # False: capturada antes do acerto de hora (sem RTC na Pi); o horário pode estar atrasado.
+        metadata['horario_confiavel']=bool(horario_confiavel)
     # Nível só pertence ao contrato de medição; a análise de segmentação não o inventa.
     with connection(database) as db:
         db.execute('INSERT OR IGNORE INTO analyses (project_id,device_id,id,metadata,result) VALUES (?,?,?,?,?)',

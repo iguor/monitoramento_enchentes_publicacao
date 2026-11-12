@@ -46,7 +46,8 @@ LIMITE_ORIGINAL = 1_000_000
 CAMPOS_HEARTBEAT = ('device_id', 'interval_seconds', 'critical_level_cm', 'hysteresis_cm', 'pending', 'sampled_at',
                     'source_mode', 'calibration', 'last_success', 'last_error', 'camera_status', 'camera_failures',
                     'camera_last_error', 'model', 'model_error', 'last_analysis', 'analysis_pending',
-                    'disk_free_bytes', 'disk_total_bytes', 'cpu_c')
+                    'disk_free_bytes', 'disk_total_bytes', 'cpu_c', 'horario_confiavel', 'throttled',
+                    'tensao_baixa_agora', 'tensao_baixa_desde_boot')
 
 
 class ErroTransitorio(Exception):
@@ -252,16 +253,21 @@ class EnvioNuvem:
         espera = self._ler('espera') or {}
         if agora < espera.get('proxima', 0):
             return self.fila()
+        fila = None
         try:
             self._configuracao(agora)
             self._analises()
             self._medicoes()
             self._eventos()
-            self._heartbeat(agora)
-            if not self._pendentes_principais():
-                self._originais()
+            # Uma contagem da fila por ciclo: vale para o heartbeat, para decidir a segunda passada e
+            # para o retorno (os originais tratados na segunda passada são descontados).
+            fila = self.fila()
+            self._heartbeat(agora, fila)
+            if not fila['analises_pendentes'] + fila['medicoes_pendentes']:
+                fila['originais_pendentes'] = max(0, fila['originais_pendentes'] - self._originais())
             self._gravar('espera', None)
             self._gravar('ultimo_envio', agora_iso())
+            fila.update(espera_s=0, ultimo_envio=self._ler('ultimo_envio'))
         except ErroAutenticacao as exc:
             self._gravar('bloqueio', dict(desde=agora_iso(), motivo=str(exc), proxima=agora + BLOQUEIO_A_CADA_S))
             self._evento('envio_bloqueado_autenticacao', 'erro', 'Envio à nuvem pausado: autenticação recusada',
@@ -275,7 +281,8 @@ class EnvioNuvem:
             if segundos >= 300 and n == 6:
                 self._evento('envio_atrasado', 'aviso', 'Envio à nuvem atrasado', dict(motivo=str(exc)))
             logging.warning('Nuvem indisponível (%s); nova tentativa em %d s, fila preservada', exc, segundos)
-        return self.fila()
+            fila = None
+        return fila if fila is not None else self.fila()
 
     def _rejeitar_ou_contar(self, tipo, ident, erro):
         with conexao(self.estado_path) as db:
@@ -393,10 +400,6 @@ class EnvioNuvem:
                     attempts=attempts+1,last_error=excluded.last_error,updated_at=excluded.updated_at''',
                     (device, nome, status, erro, agora_iso()))
 
-    def _pendentes_principais(self):
-        f = self.fila()
-        return f['analises_pendentes'] + f['medicoes_pendentes']
-
     # ---- eventos e heartbeat
     def _eventos(self):
         with conexao(self.estado_path) as db:
@@ -411,7 +414,25 @@ class EnvioNuvem:
         with conexao(self.estado_path) as db:
             db.executemany('UPDATE eventos SET status=? WHERE id=?', [(status, i) for i, _ in linhas])
 
-    def _heartbeat(self, agora):
+    def _tensao(self, dados):
+        """Evento tensao_baixa quando o bit 0 (agora) ou 16 (desde o boot) do get_throttled liga;
+        tensao_normalizada quando o bit 0 desliga. O bit 16 pega quedas curtas entre duas amostras."""
+        if dados.get('throttled') is None:
+            return
+        atual = dict(agora=bool(dados.get('tensao_baixa_agora')), desde_boot=bool(dados.get('tensao_baixa_desde_boot')))
+        anterior = self._ler('tensao') or dict(agora=False, desde_boot=False)
+        if atual == anterior:
+            return
+        self._gravar('tensao', atual)
+        bruto = f"0x{int(dados['throttled']):x}"
+        if (atual['agora'] and not anterior['agora']) or (atual['desde_boot'] and not anterior['desde_boot']):
+            self._evento('tensao_baixa', 'aviso', 'Tensão baixa na alimentação da Raspberry (powerbank ou cabo)',
+                         dict(throttled=bruto, agora=atual['agora'], desde_boot=atual['desde_boot']))
+            logging.warning('Tensão baixa (get_throttled %s)', bruto)
+        elif anterior['agora'] and not atual['agora']:
+            self._evento('tensao_normalizada', 'info', 'Tensão da alimentação normalizada', dict(throttled=bruto))
+
+    def _heartbeat(self, agora, fila):
         if agora - (self._ler('heartbeat_em') or 0) < HEARTBEAT_A_CADA_S:
             return
         from firebase_sync import connection
@@ -426,8 +447,9 @@ class EnvioNuvem:
             logging.warning('Heartbeat local com %.0f s; não enviado à nuvem', idade)
             return
         dados = json.loads(linha[1])
+        self._tensao(dados)
         corpo = {k: dados[k] for k in CAMPOS_HEARTBEAT if dados.get(k) is not None}
-        corpo.update(device_id=self.nuvem, fila_nuvem=self.fila(), config_revisao=self._ler('config_aplicada'))
+        corpo.update(device_id=self.nuvem, fila_nuvem=fila, config_revisao=self._ler('config_aplicada'))
         if corpo['config_revisao'] is None:
             corpo.pop('config_revisao')
         try:
@@ -437,6 +459,8 @@ class EnvioNuvem:
 
     # ---- segunda passada: originais
     def _originais(self):
+        """Devolve quantos saíram de 'pendente' neste ciclo."""
+        tratados = 0
         with conexao(self.estado_path) as db:
             linhas = db.execute("SELECT id, caminho, sha256 FROM originais WHERE status='pendente' ORDER BY rowid LIMIT ?",
                                 (ORIGINAIS_POR_CICLO,)).fetchall()
@@ -463,6 +487,8 @@ class EnvioNuvem:
                 logging.warning('Original %s indisponível ou alterado na Pi; não enviado', nome)
             with conexao(self.estado_path) as db:
                 db.execute('UPDATE originais SET status=? WHERE id=?', (status, nome))
+            tratados += 1
+        return tratados
 
     # ---- resumo
     def fila(self):

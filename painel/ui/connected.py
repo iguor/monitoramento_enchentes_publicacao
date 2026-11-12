@@ -170,6 +170,15 @@ def device_status(client):
     if beat.get('last_error'):
         st.error('Falha na última coleta: ' + beat['last_error'])
     st.metric("Temperatura do processador", "Indisponível" if beat.get("cpu_c") is None else f"{beat['cpu_c']:.1f} °C")
+    if beat.get('horario_confiavel') is False:
+        st.warning('Relógio da Raspberry ainda não sincronizado (sem internet desde o boot): os horários das capturas podem estar atrasados.')
+    elif beat.get('horario_confiavel') is True:
+        st.caption('Relógio da Raspberry sincronizado pela internet.')
+    st.metric('Alimentação (tensão)', power_label(beat))
+    if beat.get('tensao_baixa_agora'):
+        st.error('Tensão baixa agora: troque ou recarregue o powerbank.')
+    elif beat.get('tensao_baixa_desde_boot'):
+        st.warning('Houve tensão baixa desde o último boot (get_throttled). Confira o powerbank e o cabo.')
     free, total = beat.get("disk_free_bytes"), beat.get("disk_total_bytes")
     if isinstance(free, (int,float)) and isinstance(total, (int,float)) and total > 0 and 0 <= free <= total:
         st.metric("Espaço livre na Raspberry", f"{free / 1024**3:.2f} GiB")
@@ -179,6 +188,17 @@ def device_status(client):
     else:
         st.caption("Espaço em disco não informado pelo coletor.")
     st.caption("Fila e parâmetros observados em " + timestamp(pd.Timestamp(beat["sampled_at"])) + ". Durante um envio longo, esses valores podem ainda refletir o início do ciclo.")
+
+
+def power_label(beat):
+    """Texto da tensão a partir do heartbeat (vcgencmd get_throttled); 'Não informada' em versões antigas da Pi."""
+    if beat.get('throttled') is None:
+        return 'Não informada'
+    if beat.get('tensao_baixa_agora'):
+        return 'Baixa agora'
+    if beat.get('tensao_baixa_desde_boot'):
+        return 'Normal (houve queda)'
+    return 'Normal'
 
 
 PERIODS = {"Últimas 6 horas": 6, "Últimas 24 horas": 24, "Últimos 3 dias": 72, "Últimos 7 dias": 168}

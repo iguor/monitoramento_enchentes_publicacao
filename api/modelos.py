@@ -68,6 +68,8 @@ class Metadados(Modelo):
     model_name: Optional[Annotated[str, Field(max_length=200)]] = None
     model_input_size: Optional[Annotated[int, Field(ge=1, le=4096)]] = None
     capture: Optional[dict[str, Any]] = None
+    # False: capturada antes do acerto de hora do boot (a Pi não tem RTC); o horário pode estar atrasado.
+    horario_confiavel: Optional[bool] = None
 
     @model_validator(mode='after')
     def horario_coerente(self):
@@ -151,12 +153,18 @@ class Heartbeat(Modelo):
     cpu_c: Optional[Annotated[float, Field(ge=-40, le=150, allow_inf_nan=False)]] = None
     config_revisao: Optional[Annotated[str, Field(max_length=100)]] = None
     fila_nuvem: Optional[dict[str, Any]] = None
+    # Relógio do sistema sincronizado (NTP) no momento da amostra; a Pi não tem RTC.
+    horario_confiavel: Optional[bool] = None
+    # vcgencmd get_throttled: valor bruto e os bits de tensão baixa (0 = agora, 16 = desde o boot).
+    throttled: Optional[Annotated[int, Field(ge=0, le=0xFFFFFFFF)]] = None
+    tensao_baixa_agora: Optional[bool] = None
+    tensao_baixa_desde_boot: Optional[bool] = None
 
 
 TIPOS_EVENTO = Literal[
     'camera_falha', 'camera_recuperada', 'modelo_indisponivel', 'analise_falhou', 'imagem_inadequada',
     'envio_atrasado', 'envio_rejeitado', 'envio_bloqueado_autenticacao', 'envio_retomado',
-    'config_aplicada', 'config_invalida', 'reinicio_sincronizador']
+    'config_aplicada', 'config_invalida', 'reinicio_sincronizador', 'tensao_baixa', 'tensao_normalizada']
 
 
 class Evento(Modelo):
