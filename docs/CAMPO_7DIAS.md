@@ -128,8 +128,7 @@ journalctl -u enchentes-coletor -n 5 --no-pager                   # "Ciclo | ...
 Depois de religar, eu faço uma leitura de 30 min (só leitura): agenda de 120 s, CPU do sincronizador
 (antes: 22% de um núcleo; consultas de 2,2 s e 1,7 s), heartbeat com `throttled` e `horario_confiavel`.
 
-**Trocar o powerbank:** `ssh igornathan@iarah-pi sudo -n systemctl poweroff`, esperar o LED verde
-parar de piscar (~20 s), trocar, ligar. Os quatro serviços voltam sozinhos (habilitados no boot).
+**Trocar o powerbank:** ver o roteiro do local (seção "No local", item 7).
 
 ## Corte de energia sem poweroff
 
@@ -191,11 +190,35 @@ parar de piscar (~20 s), trocar, ligar. Os quatro serviços voltam sozinhos (hab
    `source_mode: camera` a falha da câmera nunca usa imagens de teste); Informações → "Câmera: online".
 9. Tensão: Informações → "Alimentação (tensão): Normal" com cada um dos dois powerbanks.
 
-### No local
-1. Ligar o modem 4G, depois a Pi. Esperar ~2 min: a primeira captura espera até 90 s pelo acerto de hora.
-2. Painel: coletor conectado, hora confiável, imagem da câmera enquadrando a régua/referência.
-3. **Limiar de alerta para o local:** com a câmera fixa, calibrar (Configuração → Calibração da visão:
-   escala pela referência física, ROI, nível de referência) e ajustar o **Limite crítico (cm)** para o
-   ponto (deve ser maior que a histerese). Salvar e esperar o "O coletor informou que carregou os
-   valores salvos" (até 5 min). Sem calibração confirmada não há medição de nível nem alerta.
-4. Anotar no ALTERACOES: horário de ligação, limite e calibração usados, e a primeira análise na nuvem.
+### No local (roteiro curto)
+Autonomia: a Pi sozinha gastou ~5,4% por hora (78% → 39% em ~7,3 h, 10–11/11), ~17–18 h por carga. No
+campo o **modem 4G fica no mesmo powerbank**: contar **~12 a 14 h por carga** até medirmos, e trocar a
+cada **~12 h** (manhã e noite). Pi 4 e modem juntos podem passar do que a porta do powerbank entrega:
+um `tensao_baixa` nos Logs ou "Tensão baixa" em Informações do Dispositivo é sinal disso.
+
+1. **Montagem:** câmera fixa para a régua marcada na parede (régua inteira e um pedaço da água à vista);
+   caixa fechada com a lona, sem tapar a lente.
+2. **Ligar:** primeiro o modem 4G (esperar ~1 min, sinal), depois a Pi. Esperar ~3 min (boot, até 90 s
+   pelo acerto de hora, primeira captura).
+3. **Painel → Informações do Dispositivo:** "Coletor com comunicação recente"; "Relógio da Raspberry
+   sincronizado" (se "não sincronizado": sem internet, conferir o modem); "Alimentação (tensão): Normal";
+   "Câmera: online na última captura"; fonte `camera`.
+4. **Home:** imagem da câmera com a régua visível. Mexeu na câmera: esperar a próxima captura (2 min).
+   Depois de enquadrada, não mexer (mexer exige recalibrar).
+5. **Calibração** (Configuração → Calibração da visão computacional), no plano 256 × 256 da IA. Da foto
+   da câmera (1280 × 960): Y₂₅₆ = Y_foto × 256/960 e X₂₅₆ = X_foto × 256/1280. No local, anotar duas
+   marcas da régua e a distância real entre elas (ex.: 0 e 50 cm), o nível da água lido na régua com a
+   hora, e uma foto da régua. Pixels por cm = diferença de Y₂₅₆ entre as marcas ÷ distância em cm;
+   Linha de referência Y = Y₂₅₆ de uma marca; Nível conhecido = valor dessa marca em cm; ROI = retângulo
+   da régua e da água (0 a 256). Marcar "Confirmo…" e salvar. Pode ser feito à noite no PC com o original
+   baixado do painel; a Pi pega a configuração em até 5 min; até lá só há segmentação, sem alerta.
+6. **Limiar de alerta:** "Limite crítico (cm)" = nível da régua em que deve sair o alerta, maior que a
+   histerese (10 cm). Salvar e esperar "O coletor informou que carregou os valores salvos" (até 5 min).
+   Sem calibração confirmada não há medição de nível nem alerta.
+7. **Troca de powerbank (~a cada 12 h):** pelo celular (Termius, Tailscale ligado):
+   `ssh igornathan@iarah-pi sudo -n systemctl poweroff`; esperar o LED verde da Pi parar de piscar
+   (~20 s); passar modem e Pi para o outro powerbank; ligar o modem, ~1 min, ligar a Pi. Os serviços
+   voltam sozinhos; conferir no painel o coletor conectado e a tensão normal. Sem o desligamento (corte
+   direto) a fila não perde nada; a captura em andamento pode se perder.
+8. **Anotar:** hora da primeira captura no local (início do campo para a análise), limite e calibração
+   usados, nível lido na régua com a hora, cada troca de powerbank (hora e % se o powerbank mostrar).
