@@ -59,7 +59,7 @@ def render(client, backend, token):
             else:
                 if file is None:
                     raise ValueError('Selecione uma imagem.')
-                if file.size > 20_000_000:
+                if file.size > 20 * 1024 * 1024:   # 20 MB na convenção do Windows
                     raise ValueError('Imagem maior que 20 MB.')
                 content = file.getvalue()
             with st.spinner('Executando o modelo IARAH…'):

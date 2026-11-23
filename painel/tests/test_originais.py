@@ -6,6 +6,7 @@ from io import BytesIO, StringIO
 import os
 from pathlib import Path
 import sys
+from types import SimpleNamespace
 import unittest
 from unittest.mock import Mock, patch
 import zipfile
@@ -19,6 +20,7 @@ from services.cache import ImageCache
 from services.firebase_client import FirebaseClient, OriginalAusente, caminho_original
 from services import originais_lote
 from services.originais_lote import montar_parte, nome_arquivo, estimativa
+from services.unidades import formatar_tamanho
 from ui.periodo import BRASILIA
 from test_gallery import fake_client, thumbnail, ms
 
@@ -40,6 +42,12 @@ class Bucket:
                 raise FileNotFoundError(nome)
             return self.objetos[nome]
         return Mock(download_as_bytes=baixar)
+
+    def list_blobs(self, prefix=None, fields=None):
+        self.listagens = getattr(self, 'listagens', []) + [(prefix, fields)]
+        if 'listagem' in self.falhas:
+            raise TimeoutError('rede')
+        return [SimpleNamespace(name=nome, size=len(c)) for nome, c in self.objetos.items() if nome.startswith(prefix)]
 
 
 def cliente(data, bucket):
@@ -95,13 +103,45 @@ class CaminhoTests(unittest.TestCase):
         self.assertEqual(nome_arquivo('pi-campo-01', '-Nabc', brasilia_ms(2026, 11, 15, 22, 5, 7)),
                          'pi-campo-01_2026-11-15_22-05-07_-Nabc.jpg')
 
-    def test_estimativa(self):
-        e = estimativa(450)
-        self.assertEqual(e['partes'], 3)
-        self.assertAlmostEqual(e['media_mb'], 28.35)
-        self.assertAlmostEqual(e['max_mb'], 75.6)
-        self.assertAlmostEqual(e['cota_pct'], 0.9)
-        self.assertEqual(estimativa(0)['partes'], 0)
+    def test_estimativa_exata_pelos_tamanhos_listados(self):
+        itens = [(i, f'c{i:03d}') for i in range(120)]
+        e = estimativa(itens, {n: 300_000 for _, n in itens})   # caso conferido no campo: 120 x ~300 KB
+        self.assertTrue(e['exata'])
+        self.assertEqual((e['bytes'], e['partes'], e['sem_original']), (36_000_000, 1, 0))
+        self.assertEqual(formatar_tamanho(e['bytes']), '34.3 MB')   # igual ao Chrome/Windows
+        self.assertAlmostEqual(e['cota_pct'], 0.24)
+        e = estimativa(itens, {n: 300_000 for _, n in itens[:100]})
+        self.assertEqual((e['sem_original'], e['bytes']), (20, 30_000_000))
+        self.assertEqual(estimativa([], {})['partes'], 0)
+
+    def test_estimativa_de_reserva_pela_media_do_campo(self):
+        e = estimativa([(i, f'c{i}') for i in range(450)])
+        self.assertFalse(e['exata'])
+        self.assertEqual(e['bytes'], 450 * 300_000)
+        # 40 MB = 41.943.040 bytes cabem 139 originais de 300 KB: o limite de tamanho manda, não o de 200.
+        self.assertEqual(e['partes_restantes'], [(0, 139), (139, 278), (278, 417), (417, 450)])
+
+    def test_plano_e_igual_a_montagem(self):
+        tamanhos = [300_000, 0, 900_000, 450_000, 1_000_000, 120_000] * 40
+        itens = [(i, f'c{i:03d}') for i in range(len(tamanhos))]
+        objetos = {caminho_original('pi-campo-01', n, ts): b'x'*t for (ts, n), t in zip(itens, tamanhos) if t}
+        client = cliente({}, Bucket(objetos))
+        plano = estimativa(itens, {n: t for (_, n), t in zip(itens, tamanhos) if t})['partes_restantes']
+        montadas, inicio = [], 0
+        while inicio < len(itens):
+            parte = montar_parte(client, itens, inicio)
+            montadas.append((parte.inicio, parte.proximo))
+            self.assertLessEqual(sum(l['bytes'] for l in parte.linhas), originais_lote.MAX_BYTES)
+            inicio = parte.proximo
+        self.assertEqual(plano, montadas)
+        self.assertGreater(len(plano), 2)
+
+    def test_unidades_do_windows(self):
+        self.assertEqual(formatar_tamanho(36_000_000), '34.3 MB')
+        self.assertEqual(formatar_tamanho(300_000), '293 KB')
+        self.assertEqual(formatar_tamanho(1_048_576), '1.0 MB')
+        self.assertEqual(formatar_tamanho(originais_lote.MAX_BYTES), '40.0 MB')
+        self.assertEqual(formatar_tamanho(None), '0 KB')
 
 
 class OriginalTests(unittest.TestCase):
@@ -220,6 +260,24 @@ class LoteTests(unittest.TestCase):
         client, _ = fake_client({'b': dict(timestamp_ms=20), 'a': dict(timestamp_ms=10), 'fora': dict(timestamp_ms=99)})
         self.assertEqual(client.gallery_times(0, 50), [(10, 'a'), (20, 'b')])
 
+    def test_tamanhos_pela_listagem_das_pastas_utc(self):
+        # 15/11 20:00 a 16/11 02:00 de Brasília cobre as pastas UTC de 15/11 (23:00) e 16/11.
+        inicio, fim = brasilia_ms(2026, 11, 15, 20, 0), brasilia_ms(2026, 11, 16, 2, 0)
+        objetos = {'originais/pi-campo-01/2026-11-15/a.jpg': b'1'*10, 'originais/pi-campo-01/2026-11-16/b.jpg': b'2'*20,
+                   'originais/pi-campo-01/2026-11-17/fora.jpg': b'3', 'originais/outro/2026-11-16/x.jpg': b'4'}
+        bucket = Bucket(objetos)
+        client = cliente({}, bucket)
+        self.assertEqual(client.original_sizes(inicio, fim), {'a': 10, 'b': 20})
+        self.assertEqual([p for p, _ in bucket.listagens], ['originais/pi-campo-01/2026-11-15/', 'originais/pi-campo-01/2026-11-16/'])
+        self.assertTrue(all(f == 'items(name,size),nextPageToken' for _, f in bucket.listagens))   # só nome e tamanho
+        self.assertEqual(bucket.lidos, [])   # nenhum original baixado
+        with self.assertRaises(OSError):
+            cliente({}, Bucket({}, falhas=['listagem'])).original_sizes(inicio, fim)
+        visitante = cliente({}, Bucket(objetos))
+        visitante.backend._admin.side_effect = PermissionError('Acesso não permitido')
+        with self.assertRaises(PermissionError):
+            visitante.original_sizes(inicio, fim)
+
 
 class GaleriaOriginalTests(unittest.TestCase):
     """Detalhes e lote na página da Galeria (AppTest), com cliente simulado."""
@@ -246,6 +304,7 @@ class GaleriaOriginalTests(unittest.TestCase):
                 raise OriginalAusente('sem original')
             return jpeg()
         client.original.side_effect = original
+        client.original_sizes.side_effect = lambda s, e: {n: 300_000 for n in data}
         client.originais_parte.return_value = originais_lote.Parte(b'PK', 0, 3, [dict(status='incluído', caminho_usado='calculado')]*3)
         self.client = client
         env = {'MONITORAMENTO_AUTH': 'firebase', 'MONITORAMENTO_FONTE': 'firebase'}
@@ -348,7 +407,7 @@ ver_e_baixar(client, dict(id='c1', timestamp_ms=1_763_253_000_000), 'originais/p
         self.assertEqual(self.client.gallery_times.call_count, 1)
         texto = ' '.join(m.value for m in app.markdown)
         self.assertIn('3 imagens', texto)
-        self.assertIn('MB', texto)
+        self.assertIn('879 KB no total (tamanhos lidos do Storage)', texto)   # 3 x 300.000 bytes
         self.client.originais_parte.assert_not_called()
         montar = next(b for b in app.button if b.label == 'Montar parte 1')
         self.assertTrue(montar.disabled)

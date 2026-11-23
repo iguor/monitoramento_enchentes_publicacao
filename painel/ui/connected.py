@@ -59,9 +59,18 @@ def remote_configuration(client, backend, token):
         from ui.vision import calibration_inputs
         with st.expander('Calibração da visão computacional'):
             st.write('A escala deve ser obtida de uma referência física no plano de análise. Alterar a posição da câmera exige recalibrar.')
-            with st.form('remote_calibration'):
-                calibration = calibration_inputs(st.session_state[key], key+'cal_')
-                save_calibration = st.form_submit_button('Salvar calibração no coletor')
+            modos = ['Coordenadas do plano 256 × 256', 'Sobre a foto original']
+            from ui.calibracao import CHAVE_ID
+            modo = st.radio('Entrada dos valores', modos, horizontal=True, key='calibracao_modo',
+                            index=1 if st.session_state.get(CHAVE_ID) else 0)
+            if modo == modos[1]:
+                from ui.calibracao import secao
+                secao(client, backend, token, key)
+                save_calibration = False
+            else:
+                with st.form('remote_calibration'):
+                    calibration = calibration_inputs(st.session_state[key], key+'cal_')
+                    save_calibration = st.form_submit_button('Salvar calibração no coletor')
             if save_calibration:
                 backend._admin(token)
                 current = st.session_state[key]

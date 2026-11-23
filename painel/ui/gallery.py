@@ -14,7 +14,7 @@ def local_time(ms):
 
 
 @st.dialog('Detalhes da captura')
-def details(item, client=None):
+def details(item, client=None, admin=False):
     st.image(base64.b64decode(item['thumbnail_base64']), width='stretch')
     st.write(f"**Data e hora:** {local_time(item['timestamp_ms'])} (Brasília)")
     water = item.get('water_fraction')
@@ -29,6 +29,9 @@ def details(item, client=None):
         from ui import originais
         calculado = originais.caminho(client, item)
         originais.ver_e_baixar(client, item, calculado)
+        if admin:
+            from ui.calibracao import usar_na_calibracao
+            usar_na_calibracao(item)
 
 
 def render(client, admin=False):
@@ -75,7 +78,7 @@ def render(client, admin=False):
                 flag = ' · ⚠ qualidade' if item.get('imagem_inadequada') else ''
                 st.caption(local_time(item['timestamp_ms'])[11:] + flag)
                 if st.button('Detalhes', key='galeria_det_'+item['id']):
-                    details(item, client)
+                    details(item, client, admin)
     previous, following = st.columns(2)
     if page_index > 0 and previous.button('◀ Mais recentes', key='galeria_anterior'):
         state['cursors'].pop()

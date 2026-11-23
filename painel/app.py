@@ -6,6 +6,7 @@ from ui.components import header, style
 from ui.views import VIEWS
 
 st.set_page_config(page_title="Monitoramento de Enchentes", page_icon="🌊", layout="wide")
+# Marca do formato da sessão: trocá-la invalida as sessões abertas. A versão exibida é o commit do código.
 VERSION = "fonte-unica-firebase-2026-10-10"
 
 
@@ -123,7 +124,8 @@ def main():
             requested = {'api':'API do coletor'}.get(os.environ.get('MONITORAMENTO_FONTE'))
             source = st.selectbox('Dados exibidos', choices, index=choices.index(requested) if requested in choices else 0, key='data_source')
         st.caption('Login: ' + user.get('auth_provider',st.session_state.auth_mode))
-        st.caption('Versão: '+VERSION)
+        from services.versao import versao_codigo
+        st.caption('Versão: ' + versao_codigo())
         st.divider()
         st.text(user["email"])
         st.caption(f"Permissão: {user['role']}")

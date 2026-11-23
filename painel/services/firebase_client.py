@@ -205,6 +205,33 @@ class FirebaseClient:
         ORIGINAIS.put(key, content, len(content))
         return content
 
+    def original_sizes(self, start_ms, end_ms):
+        """{id: bytes} dos originais nas pastas de dia UTC que cobrem [start_ms, end_ms] (só ADM).
+
+        Uma listagem por pasta (até 1.000 objetos por página, operação de classe A do Storage) pedindo só
+        nome e tamanho (~0,1 KB por objeto); nenhum original é baixado. OSError se a listagem falhar."""
+        from datetime import timedelta
+        self.backend._admin(self.token)
+        bucket = self.publisher.bucket
+        if bucket is None:
+            raise OSError('Storage não configurado neste painel')
+        dia = datetime.fromtimestamp(start_ms/1000, timezone.utc).date()
+        ultimo = datetime.fromtimestamp(end_ms/1000, timezone.utc).date()
+        tamanhos = {}
+        try:
+            while dia <= ultimo:
+                prefixo = f'originais/{self.device}/{dia.isoformat()}/'
+                for blob in bucket.list_blobs(prefix=prefixo, fields='items(name,size),nextPageToken'):
+                    nome = blob.name[len(prefixo):]
+                    if nome.endswith('.jpg') and '/' not in nome:
+                        tamanhos[nome[:-4]] = int(blob.size or 0)
+                dia += timedelta(days=1)
+        except PermissionError:
+            raise
+        except Exception:
+            raise OSError('Não foi possível listar os originais no Storage') from None
+        return tamanhos
+
     def originais_parte(self, itens, inicio=0, **limites):
         """Uma parte do download em lote (só ADM): ZIP com até 200 originais e 40 MB (originais_lote)."""
         self.backend._admin(self.token)

@@ -3,21 +3,28 @@
 Cada parte é um ZIP sem compressão (os JPEGs já são comprimidos) com até MAX_ITENS imagens e MAX_BYTES,
 montado numa BytesIO só quando o ADM confirma. Só uma parte fica na memória do servidor por vez.
 O caminho de cada original é calculado pelo horário (originais/{d}/{dia UTC}/{id}.jpg, sem consulta);
-se o objeto não existir, a alternativa é a imagem_url gravada pela API (~0,1 KB do RTDB por item)."""
+se o objeto não existir, a alternativa é a imagem_url gravada pela API (~0,1 KB do RTDB por item).
+
+Estimativa: os tamanhos vêm da listagem das pastas do período (uma operação por pasta de dia UTC, até
+1.000 objetos por página, só nome e tamanho), e as partes são planejadas com a mesma regra da montagem.
+Se a listagem falhar, a estimativa usa MEDIA_BYTES."""
 import csv
 from dataclasses import dataclass, field
 from datetime import datetime
 import hashlib
 from io import BytesIO, StringIO
-import math
 import zipfile
 from zoneinfo import ZoneInfo
+from services.unidades import MIB
 
 BRASILIA = ZoneInfo('America/Sao_Paulo')
 MAX_ITENS = 200
-MAX_BYTES = 40_000_000
-MEDIA_BYTES = 63_000        # média dos originais de campo (10/11/2026, ALTERACOES)
-MAX_OBSERVADO_BYTES = 168_000
+MAX_BYTES = 40 * MIB
+# Média de reserva, usada só se a listagem do bucket falhar: originais do campo (pi-campo-01), conferidos pelo
+# Igor em 23/11/2026: 120 originais da noite de 18/11 somaram 36,0 MB (~300 KB cada). O ensaio em casa de
+# 09–10/11 (pi-001) teve média de 63 KB e não representa o campo.
+MEDIA_BYTES = 300_000
+MAX_BYTES_ORIGINAL = 1_000_000   # limite da Pi e da API (backend/envio_nuvem.py, api/main.py)
 COTA_DOWNLOADS_MES = 50_000  # operações de download sem custo por mês (bucket firebasestorage.app em us-central1)
 ERROS_SEGUIDOS = 5
 CALCULADO, ALTERNATIVA = 'calculado', 'imagem_url (alternativa)'
@@ -33,11 +40,35 @@ def nome_arquivo(device, name, ts_ms):
     return f"{device}_{horario(ts_ms).strftime('%Y-%m-%d_%H-%M-%S')}_{name}.jpg"
 
 
-def estimativa(n):
-    """Partes e tamanho estimado de n originais, antes de qualquer download do Storage."""
-    return dict(imagens=n, partes=math.ceil(n/MAX_ITENS) if n else 0,
-                media_mb=n*MEDIA_BYTES/1e6, max_mb=n*MAX_OBSERVADO_BYTES/1e6,
-                cota_pct=100*n/COTA_DOWNLOADS_MES)
+def planejar(tamanhos_itens, inicio=0, max_itens=MAX_ITENS, max_bytes=MAX_BYTES):
+    """[(início, fim)] das partes a partir de `inicio`, com a mesma regra de montar_parte: até max_itens por
+    parte e corte antes do item que passaria de max_bytes (uma parte nunca fica vazia). tamanhos_itens: bytes de
+    cada item, 0 para quem não tem original."""
+    partes, i, total = [], inicio, len(tamanhos_itens)
+    while i < total:
+        comeco, usados = i, 0
+        while i < total and i - comeco < max_itens:
+            n = tamanhos_itens[i]
+            if n and usados + n > max_bytes and i > comeco:
+                break
+            usados += n
+            i += 1
+        partes.append((comeco, i))
+    return partes
+
+
+def estimativa(itens, tamanhos=None, inicio=0):
+    """Imagens, bytes e partes de [(ts, id)] antes de qualquer download.
+
+    tamanhos: {id: bytes} da listagem do bucket (exata; ids fora dela não têm original no caminho calculado)
+    ou None (reserva: MEDIA_BYTES por imagem)."""
+    exata = tamanhos is not None
+    porid = [tamanhos.get(name, 0) if exata else MEDIA_BYTES for _, name in itens]
+    partes = planejar(porid, inicio)
+    return dict(imagens=len(itens), exata=exata, bytes=sum(porid), bytes_restantes=sum(porid[inicio:]),
+                sem_original=sum(1 for n in porid if not n) if exata else None,
+                partes=len(planejar(porid)), partes_restantes=partes,
+                cota_pct=100*len(itens)/COTA_DOWNLOADS_MES)
 
 
 @dataclass

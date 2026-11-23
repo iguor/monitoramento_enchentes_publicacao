@@ -1,6 +1,6 @@
 # Pendências do projeto IARAH
 
-Atualizado em 23/11/2026. Lista para consulta; cada item vira um pedido ao Claude Code só quando o Igor decidir.
+Atualizado em 23/11/2026 (itens 1 e 2 concluídos). Lista para consulta; cada item vira um pedido ao Claude Code só quando o Igor decidir.
 
 ## Situação em 23/11/2026
 
@@ -11,8 +11,8 @@ Atualizado em 23/11/2026. Lista para consulta; cada item vira um pedido ao Claud
 
 ## Painel (pedido ao Claude Code em 23/11/2026)
 
-1. **Original na Galeria.** Em "Detalhes" há só a miniatura de 320 px, e o texto ainda diz "o original fica na Raspberry". Faltam: ver e baixar o original 1280 × 960, com nome de arquivo com id e hora de Brasília, e baixar os originais de um período de uma vez (para calibração e reprocessamento).
-2. **Caminho do original no Storage.** Mostrar o caminho `originais/{dispositivo}/{data UTC}/{id}.jpg`. A pasta é pela data em UTC: capturas das 21:00 às 23:59 (Brasília) ficam na pasta do dia seguinte.
+1. ~~**Original na Galeria.**~~ **Concluído em 23/11/2026** (commit `5e3b99b`; conferido pelo Igor no painel publicado; ajustes de estimativa, unidades e versão na rodada seguinte). Em "Detalhes" há só a miniatura de 320 px, e o texto ainda diz "o original fica na Raspberry". Faltam: ver e baixar o original 1280 × 960, com nome de arquivo com id e hora de Brasília, e baixar os originais de um período de uma vez (para calibração e reprocessamento).
+2. ~~**Caminho do original no Storage.**~~ **Concluído em 23/11/2026** (commit `5e3b99b`; conferido no painel publicado). Mostrar o caminho `originais/{dispositivo}/{data UTC}/{id}.jpg`. A pasta é pela data em UTC: capturas das 21:00 às 23:59 (Brasília) ficam na pasta do dia seguinte.
 3. **Calibração sobre a foto original.** Hoje a Configuração pede coordenadas no plano 256 × 256, e a conversão é feita à mão (manual, seção 5.1). Permitir marcar a referência, a linha d'água conhecida e a ROI nas coordenadas da foto original, com conversão automática para o plano 256.
 4. **Períodos maiores que 7 dias.** Dashboard, Galeria e Logs devem aceitar qualquer período desde a primeira captura registrada, que vira a data mínima do seletor. Hoje há três travas: `MAX_PERIODO` de 7 dias em `painel/ui/periodo.py`, atalhos até 7 dias e corte de 7 dias no cache (`HistoryStore.MAX_AGE_MS`). Para ficar dentro da cota sem custo do Realtime Database (~360 MB/dia no Blaze): períodos longos lidos só em "Aplicar", sem recarga automática; gráfico agregado por hora ou dia; tabela paginada; data mínima obtida sem baixar o histórico.
 
@@ -27,7 +27,7 @@ Atualizado em 23/11/2026. Lista para consulta; cada item vira um pedido ao Claud
 
 9. Restante do pacote "robustez do coletor": não regravar o `config.json` quando os valores forem iguais (e preservar a permissão), limpeza de prévias e VACUUM, contador de falhas da câmera, reset do USB da câmera, tratamento do HTTP 429.
 10. Espaçar o heartbeat e a transação de `configuracoes`, responsáveis pela maior parte do upload da Pi.
-11. Reprocessar offline os originais do campo com recorte e calibração pela parede de tijolos (fiadas medidas com trena, vegetação cortada no contato água/parede).
+11. Reprocessar offline os originais do campo com recorte e calibração pela parede de tijolos (fiadas medidas com trena, vegetação cortada no contato água/parede). **Antes de tudo (23/11):** a Pi e a API não enviam originais acima de 1.000.000 bytes (a Pi os marca como `ausente`). Se o lote de um dia de sol mostrar ausentes, esses originais grandes estão só no cartão da Pi e devem ser copiados para o PC assim que ela for religada, antes de qualquer outra operação (inclusive antes de religar os serviços ou de qualquer limpeza).
 12. Gerar e medir na Pi a versão int8 do modelo final; avaliar a perda de IoU.
 
 ## Campo e documentação (TC II, versão da banca)
@@ -35,3 +35,7 @@ Atualizado em 23/11/2026. Lista para consulta; cada item vira um pedido ao Claud
 13. Análise dos dados de campo (decisão de 18/11), pelo procedimento da seção 3.7 do TC II.
 14. Fatos a registrar: hora de início (T0) em 14/11; hora em que a conexão voltou após a queda de 15/11 (~05:12) e a causa; intervalos de 10 s e 30 s até 14/11 12:00.
 15. Pendências do TC II listadas no relatório da consolidação de 19/11 (referências a conferir, aspas de Karavarsamis, frase sem fonte na 5.4, fonte das imagens do e-NOE, capturas novas para o Apêndice B, prompts arquivados).
+
+## Acrescentadas depois
+
+16. **Limite de 1 MB por original (23/11/2026).** Avaliar subir o limite de 1.000.000 bytes na Pi (`backend/envio_nuvem.py`, `LIMITE_ORIGINAL`) e na API (`api/main.py`), junto com o limite do painel (`ORIGINAL_MAX`) e o custo de Storage e de 4G. Depende da conferência dos ausentes num dia de sol (item 11).
