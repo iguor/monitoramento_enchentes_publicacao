@@ -14,7 +14,7 @@ def local_time(ms):
 
 
 @st.dialog('Detalhes da captura')
-def details(item):
+def details(item, client=None):
     st.image(base64.b64decode(item['thumbnail_base64']), width='stretch')
     st.write(f"**Data e hora:** {local_time(item['timestamp_ms'])} (Brasília)")
     water = item.get('water_fraction')
@@ -24,10 +24,14 @@ def details(item):
         st.warning('Diagnóstico de qualidade: imagem inadequada (' + (item.get('motivo') or 'motivo não informado') + ')')
     else:
         st.success('Diagnóstico de qualidade: sem alerta (limites provisórios)')
-    st.caption(f"Fonte: {item.get('source_name') or 'câmera'} · id {item['id']}. Miniatura de 320 px; o original fica na Raspberry.")
+    st.caption(f"Fonte: {item.get('source_name') or 'câmera'}. Miniatura de 320 px; o original 1280 × 960 fica no Storage.")
+    if client is not None:
+        from ui import originais
+        calculado = originais.caminho(client, item)
+        originais.ver_e_baixar(client, item, calculado)
 
 
-def render(client):
+def render(client, admin=False):
     st.subheader('Galeria de capturas')
     st.caption('Miniaturas das capturas da câmera guardadas no Firebase. Imagens de teste não entram. Horários de Brasília.')
     # Só "Aplicar" (ou "Atualizar galeria") consulta o Firebase; editar os campos não consulta.
@@ -71,7 +75,7 @@ def render(client):
                 flag = ' · ⚠ qualidade' if item.get('imagem_inadequada') else ''
                 st.caption(local_time(item['timestamp_ms'])[11:] + flag)
                 if st.button('Detalhes', key='galeria_det_'+item['id']):
-                    details(item)
+                    details(item, client)
     previous, following = st.columns(2)
     if page_index > 0 and previous.button('◀ Mais recentes', key='galeria_anterior'):
         state['cursors'].pop()
@@ -79,3 +83,6 @@ def render(client):
     if page['next_before'] is not None and following.button('Mais antigas ▶', key='galeria_seguinte'):
         state['cursors'].append(page['next_before'])
         st.rerun()
+    if admin:
+        from ui import originais
+        originais.lote(client, start_ms, end_ms, interval.sufixo())

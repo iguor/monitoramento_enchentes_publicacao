@@ -161,7 +161,7 @@ def main():
             elif page == 'Galeria':
                 # Fora do fragmento de 10 s: as miniaturas só são baixadas ao mudar filtro ou página.
                 from ui.gallery import render as render_gallery
-                render_gallery(client)
+                render_gallery(client, admin=user['role'] == 'ADM')
             else:
                 render(page, client, backend, token)
             return

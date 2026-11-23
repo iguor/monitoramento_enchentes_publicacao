@@ -1,0 +1,37 @@
+# Pendências do projeto IARAH
+
+Atualizado em 23/11/2026. Lista para consulta; cada item vira um pedido ao Claude Code só quando o Igor decidir.
+
+## Situação em 23/11/2026
+
+- Repositório sem commits novos desde `2e267d1` (12/11/2026).
+- Raspberry `pi-campo-01` desligada no sábado, 21/11/2026, às 17:50; será religada só na apresentação à banca.
+- Intervalo de captura voltou a 120 s ao meio-dia de 14/11/2026 (antes esteve em 10 s e depois em 30 s, para a gravação do vídeo).
+- Com a Pi desligada, a nuvem só guarda o que já foi gravado. Conferir no console se o Realtime Database está abaixo de 1 GB e o Storage abaixo de 5 GB (cotas sem custo do Blaze); acima disso, há cobrança mensal de armazenamento.
+
+## Painel (pedido ao Claude Code em 23/11/2026)
+
+1. **Original na Galeria.** Em "Detalhes" há só a miniatura de 320 px, e o texto ainda diz "o original fica na Raspberry". Faltam: ver e baixar o original 1280 × 960, com nome de arquivo com id e hora de Brasília, e baixar os originais de um período de uma vez (para calibração e reprocessamento).
+2. **Caminho do original no Storage.** Mostrar o caminho `originais/{dispositivo}/{data UTC}/{id}.jpg`. A pasta é pela data em UTC: capturas das 21:00 às 23:59 (Brasília) ficam na pasta do dia seguinte.
+3. **Calibração sobre a foto original.** Hoje a Configuração pede coordenadas no plano 256 × 256, e a conversão é feita à mão (manual, seção 5.1). Permitir marcar a referência, a linha d'água conhecida e a ROI nas coordenadas da foto original, com conversão automática para o plano 256.
+4. **Períodos maiores que 7 dias.** Dashboard, Galeria e Logs devem aceitar qualquer período desde a primeira captura registrada, que vira a data mínima do seletor. Hoje há três travas: `MAX_PERIODO` de 7 dias em `painel/ui/periodo.py`, atalhos até 7 dias e corte de 7 dias no cache (`HistoryStore.MAX_AGE_MS`). Para ficar dentro da cota sem custo do Realtime Database (~360 MB/dia no Blaze): períodos longos lidos só em "Aplicar", sem recarga automática; gráfico agregado por hora ou dia; tabela paginada; data mínima obtida sem baixar o histórico.
+
+## Painel, com mudança também na Pi ou na API
+
+5. **Falha da câmera como evento.** Hoje a falha aparece só no heartbeat enquanto dura e não fica em Logs → Eventos do sistema (item 7 do pacote "robustez do coletor").
+6. **Retenção na nuvem.** Sem limpeza, só a galeria chega a 1 GB em cerca de 87 dias (720 capturas por dia). Definir política para miniaturas, prévias e originais.
+7. **Campo de hora no celular.** `MODO_HORA = 'texto'` porque o `st.time_input` não pôde ser conferido no celular. Testar e decidir.
+8. **Regras do alerta por e-mail.** Revisar as decisões conservadoras de 11/11: aviso de "nível normalizado" também por e-mail, no máximo 1 alerta de teste por minuto, até 3 tentativas de envio.
+
+## Raspberry e modelo
+
+9. Restante do pacote "robustez do coletor": não regravar o `config.json` quando os valores forem iguais (e preservar a permissão), limpeza de prévias e VACUUM, contador de falhas da câmera, reset do USB da câmera, tratamento do HTTP 429.
+10. Espaçar o heartbeat e a transação de `configuracoes`, responsáveis pela maior parte do upload da Pi.
+11. Reprocessar offline os originais do campo com recorte e calibração pela parede de tijolos (fiadas medidas com trena, vegetação cortada no contato água/parede).
+12. Gerar e medir na Pi a versão int8 do modelo final; avaliar a perda de IoU.
+
+## Campo e documentação (TC II, versão da banca)
+
+13. Análise dos dados de campo (decisão de 18/11), pelo procedimento da seção 3.7 do TC II.
+14. Fatos a registrar: hora de início (T0) em 14/11; hora em que a conexão voltou após a queda de 15/11 (~05:12) e a causa; intervalos de 10 s e 30 s até 14/11 12:00.
+15. Pendências do TC II listadas no relatório da consolidação de 19/11 (referências a conferir, aspas de Karavarsamis, frase sem fonte na 5.4, fonte das imagens do e-NOE, capturas novas para o Apêndice B, prompts arquivados).

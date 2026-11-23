@@ -107,6 +107,8 @@ _STORES = {}
 IMAGES = ImageCache(max_entries=64)
 # Originais do bucket (até 1 MB cada), baixados só pelo botão "Ver imagem original".
 ORIGINAIS = ImageCache(max_entries=8, max_bytes=8_000_000)
+# imagem_url já lidas (texto curto; só as que existem), para "Detalhes" mostrar o caminho gravado.
+ORIGINAIS_URL = ImageCache(max_entries=512)
 # Consultas de intervalos personalizados já fechados: 8 entradas e no máximo 30 MB no total
 # (8 consultas de 7 dias somariam cerca de 60 MB na memória do Streamlit Cloud).
 RANGES = ImageCache(max_entries=8, max_bytes=30_000_000)

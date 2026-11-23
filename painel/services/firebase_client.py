@@ -14,6 +14,23 @@ from firebase_sync import Publisher
 from server import validate as validate_reading
 
 TRAFFIC = {}  # bytes por categoria quando IARAH_MEDIR_TRAFEGO=1 (medição de consumo)
+ORIGINAL_MAX = 1_000_000  # bytes de um original aceitos pelo painel
+
+
+class OriginalAusente(OSError):
+    """A captura não tem original no Storage: sem imagem_url (anterior ao envio pela API ou marcado
+    como ausente na Pi) ou objeto inexistente no bucket."""
+
+
+def caminho_original(device, name, timestamp_ms):
+    """originais/{device}/{AAAA-MM-DD UTC}/{id}.jpg, como api/servicos.py (dia_utc do horário da captura).
+    A pasta usa a data em UTC: capturas das 21:00 às 23:59 de Brasília ficam na pasta do dia seguinte."""
+    dia = datetime.fromtimestamp(int(timestamp_ms)/1000, timezone.utc).strftime('%Y-%m-%d')
+    return f'originais/{device}/{dia}/{name}.jpg'
+
+
+def _nao_encontrado(exc):
+    return isinstance(exc, FileNotFoundError) or type(exc).__name__ == 'NotFound' or getattr(exc, 'code', None) == 404
 
 
 class FirebaseClient:
@@ -112,30 +129,69 @@ class FirebaseClient:
         """Eventos do sistema do período (falha de câmera, envio, configuração...)."""
         return self._period('eventos', start_ms, end_ms, 'Não foi possível consultar os eventos no Firebase')
 
-    def _original(self, url):
-        """JPEG original no bucket privado a partir de imagem_url (gs://<bucket>/originais/<device>/...).
-        Só lê objetos deste bucket e deste dispositivo; None se não houver bucket ou URL."""
+    def _object_from_url(self, url):
+        """Objeto do bucket a partir de imagem_url (gs://<bucket>/originais/<device>/...); None se a URL não
+        for deste bucket e deste dispositivo (ou não houver bucket)."""
         bucket = self.publisher.bucket
         prefix = f'gs://{bucket.name}/originais/{self.device}/' if bucket is not None else None
         if not prefix or not isinstance(url, str) or not url.startswith(prefix) or '..' in url:
             return None
+        return url[len(f'gs://{bucket.name}/'):]
+
+    def _download_object(self, objeto):
+        """Bytes de originais/{device}/... no bucket privado (até ORIGINAL_MAX). OriginalAusente se o objeto
+        não existir; OSError para outras falhas do Storage."""
+        bucket = self.publisher.bucket
+        if bucket is None:
+            raise OSError('Storage não configurado neste painel')
+        if not isinstance(objeto, str) or not objeto.startswith(f'originais/{self.device}/') or '..' in objeto:
+            raise ValueError('Caminho de original inválido')
         try:
-            content = bucket.blob(url[len(f'gs://{bucket.name}/'):]).download_as_bytes(timeout=10, retry=None)
-        except Exception:
+            content = bucket.blob(objeto).download_as_bytes(timeout=10, retry=None)
+        except Exception as exc:
+            if _nao_encontrado(exc):
+                raise OriginalAusente('Original inexistente no Storage') from None
             raise OSError('Imagem original indisponível no Storage') from None
-        if len(content) > 1_000_000:
+        if len(content) > ORIGINAL_MAX:
             raise OSError('Imagem original excede o limite')
         return content
+
+    def _original(self, url):
+        """JPEG original no bucket privado a partir de imagem_url. Só lê objetos deste bucket e deste
+        dispositivo; None se não houver bucket ou URL."""
+        objeto = self._object_from_url(url)
+        return None if objeto is None else self._download_object(objeto)
 
     @property
     def originals_available(self):
         return self.publisher.bucket is not None
 
+    def original_path(self, name, timestamp_ms):
+        """Caminho calculado do original no bucket (sem consultar nada)."""
+        identifier(name)
+        return caminho_original(self.device, name, timestamp_ms)
+
+    def original_url(self, name):
+        """imagem_url gravada pela API (medição ou, se não houver, análise; ~0,1 KB). None sem original.
+        Só URLs encontradas ficam em cache (ORIGINAIS_URL)."""
+        identifier(name)
+        self.backend.current_user(self.token)
+        from services.cache import ORIGINAIS_URL
+        key = (self.backend.settings.project_id, self.device, name)
+        cached = ORIGINAIS_URL.get(key)
+        if cached is not None:
+            return cached
+        url = (self._get(f'medicoes/{self.device}/{name}/imagem_url')
+               or self._get(f'analises/{self.device}/{name}/imagem_url'))
+        if url:
+            ORIGINAIS_URL.put(key, url)
+        return url or None
+
     def original(self, name):
-        """JPEG original de uma captura, só sob demanda (botão "Ver imagem original").
+        """JPEG original de uma captura, só sob demanda (botões "Ver imagem original" e "Baixar original").
 
         Cache por id (ORIGINAIS, até 8 imagens e 8 MB): reabrir ou a atualização de 10 s não baixam de novo.
-        Lê imagem_url da medição ou, se não houver, da análise; OSError se não houver original."""
+        Lê imagem_url da medição ou, se não houver, da análise; OriginalAusente se não houver original."""
         identifier(name)
         self.backend.current_user(self.token)
         from services.cache import ORIGINAIS
@@ -143,13 +199,17 @@ class FirebaseClient:
         cached = ORIGINAIS.get(key)
         if cached is not None:
             return cached
-        url = (self._get(f'medicoes/{self.device}/{name}/imagem_url')
-               or self._get(f'analises/{self.device}/{name}/imagem_url'))
-        content = self._original(url)
+        content = self._original(self.original_url(name))
         if content is None:
-            raise OSError('Original indisponível no bucket')
+            raise OriginalAusente('Original indisponível no bucket')
         ORIGINAIS.put(key, content, len(content))
         return content
+
+    def originais_parte(self, itens, inicio=0, **limites):
+        """Uma parte do download em lote (só ADM): ZIP com até 200 originais e 40 MB (originais_lote)."""
+        self.backend._admin(self.token)
+        from services.originais_lote import montar_parte
+        return montar_parte(self, itens, inicio, **limites)
 
     def summary(self):
         """Resumo leve (resumo/{device}): última análise e ids das 4 prévias. None se ainda não existir."""
@@ -182,16 +242,23 @@ class FirebaseClient:
         items = items[:size]
         return dict(items=items, next_before=items[-1]['timestamp_ms'] if more and items else None)
 
-    def gallery_count(self, start_ms, end_ms):
-        """Total de capturas no período pelo índice leve galeria_tempos (só o horário de cada id)."""
+    def _gallery_times(self, start_ms, end_ms):
         try:
-            rows = (self._reference('galeria_tempos/'+self.device).order_by_value()
-                    .start_at(start_ms).end_at(end_ms).get()) or {}
+            return self._measured((self._reference('galeria_tempos/'+self.device).order_by_value()
+                                   .start_at(start_ms).end_at(end_ms).get()) or {}, 'galeria_tempos')
         except PermissionError:
             raise
         except Exception:
             raise ConnectionError('Não foi possível contar as imagens da Galeria') from None
-        return len(rows)
+
+    def gallery_count(self, start_ms, end_ms):
+        """Total de capturas no período pelo índice leve galeria_tempos (só o horário de cada id, ~50 B)."""
+        return len(self._gallery_times(start_ms, end_ms))
+
+    def gallery_times(self, start_ms, end_ms):
+        """[(timestamp_ms, id)] do período, do mais antigo ao mais novo, pelo índice galeria_tempos."""
+        rows = self._gallery_times(start_ms, end_ms)
+        return sorted((int(ts), name) for name, ts in rows.items() if isinstance(ts, (int, float)))
 
     def analysis_image(self, name, kind='image_base64'):
         identifier(name)

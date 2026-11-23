@@ -47,8 +47,14 @@ def original_button(client, name):
     if name not in opened and st.button('Ver imagem original', key='original_'+str(name)):
         opened.add(name)
     if name in opened:
+        from services.firebase_client import OriginalAusente
         try:
             st.image(client.original(name), caption='Imagem original (JPEG da Raspberry)', width='stretch')
+        except OriginalAusente:
+            from ui.originais import SEM_ORIGINAL
+            st.info(SEM_ORIGINAL)
+        except PermissionError:
+            raise
         except OSError:
             st.warning('Imagem original indisponível.')
 

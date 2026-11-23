@@ -130,6 +130,8 @@ class GalleryPageTests(unittest.TestCase):
         client = Mock(endpoint='firebase://unit', device='pi-001', GALLERY_PAGE=24)
         client.gallery_count.side_effect = lambda s, e: real.gallery_count(s, e)
         client.gallery_page.side_effect = lambda s, e, b=None: real.gallery_page(s, e, b)
+        client.original_path.side_effect = real.original_path
+        client.originals_available = False
         client.analyses.return_value = []
         client.readings.return_value = dict(readings=[])
         client.heartbeat.return_value = dict(heartbeat=None, active=False)
