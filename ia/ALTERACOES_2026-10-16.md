@@ -404,3 +404,53 @@ Pedido do Igor depois da conferência do commit `57b4d58`: a regra vale igual pa
 - **Arquivos:** `painel/ui/periodo.py` (`ler_hora`, `Faixa`, `faixa_de_datas`, `limites`, `atalho_permitido`, `_aplicar_formulario`, `_encaixar_datas`, `formulario(faixa=...)`), `painel/services/firebase_client.py` (`capture_bounds`), `painel/services/cache.py` (`TTLCache`, `LIMITES`), `painel/ui/gallery.py` e `painel/ui/connected.py` (passam a faixa ao formulário). Testes: `painel/tests/test_periodo_limites.py` (novo, 9 testes) e ajustes em `test_periodo.py` e `test_gallery.py` (formatos curtos agora recusados; `0930` vira `09:30`).
 - **Testes:** faixa com o dispositivo ativo (até hoje) e parado (até o último dia; atalhos de hoje desativados; "Último dia com capturas" = o dia inteiro); limites inválidos, API local e falha da consulta (calendário como antes); consulta de 1 item de cada ponta e cache de 5 min; validade do `TTLCache`; Galeria com o calendário da primeira captura até hoje; Galeria com o dispositivo parado (padrão no último dia, botões desativados, mínimo e máximo do calendário); `1000`/`1130` viram `10:00`/`11:30` e consultam 10:00–11:30:59,999; Logs e Dashboard com o mesmo calendário, a mesma recusa e a mesma reescrita. `deploy\verificar.py`: 351 testes, 348 executados e 3 pulados, todos passando.
 - **Como reverter:** `git checkout 57b4d58 -- painel/ui/periodo.py painel/services/firebase_client.py painel/services/cache.py painel/ui/gallery.py painel/ui/connected.py painel/tests/test_periodo.py painel/tests/test_gallery.py` e apagar `painel/tests/test_periodo_limites.py`. Nada muda no RTDB nem no bucket.- **Ajuste antes do push (pedido do Igor, 23/11):** nos Logs, o calendário vai sempre até hoje, com "Última hora", "Hoje" e "Ontem" habilitados, mesmo com a Pi desligada. Acessos ao painel e eventos não dependem de captura, e na banca é preciso mostrar os logins do dia mesmo que a Pi demore a conectar. A data mínima continua sendo a primeira captura, e a legenda diz "Datas de … (primeira captura) até hoje: acessos e eventos não dependem de captura". Galeria e Dashboard ficam como descrito acima. Código: `periodo.limites(client, ate_hoje=True)` e `Faixa.ate_hoje`, chamados por `connected.period_selection` só na página Logs. Teste `test_logs_vai_ate_hoje_mesmo_com_dispositivo_parado`: com a última captura há 2 dias, os Logs vão até hoje, os três atalhos ficam habilitados, o padrão é hoje 00:00 até agora e "Última hora" consulta a última hora; no mesmo cenário, o Dashboard vai só até o último dia com capturas. `deploy\verificar.py`: 352 testes, 349 executados e 3 pulados, todos passando.
+## Análise dos dados de campo do pi-campo-01 (24/11/2026, itens 13 e 14)
+
+Pedido do Igor para a banca de 25/11. Só leitura no Firebase real, aprovada por etapa. Pi desligada e não acessada. `painel/`, `api/` e `raspberry/` não foram alterados. Nenhum original foi baixado.
+
+- **Antes:** sem análise dos dados de campo. T0, fim e a queda de 15/11 só tinham estimativas (T0 "em 14/11"; volta da conexão "~05:12").
+- **Depois:** código em `analise_campo/` e saídas em `analise_campo/saidas/`:
+  - `resumo.md`, com resultados, interpretação e o que não pode ser afirmado;
+  - `capturas.csv` e `lacunas.csv`;
+  - os gráficos `g1` a `g5`, em 1600 × 900;
+  - as folhas da Etapa 1 (T0, quedas de correlação e enquadramento).
+
+  Os dados baixados ficam em `runtime/campo/` (fora do Git), com o registro de cada leitura em `leituras.jsonl`.
+- **Leitor:** `analise_campo/leitor.py` só tem `get()` e aceita só `galeria_tempos/pi-campo-01`, `analises/pi-campo-01`, `eventos/pi-campo-01` e a miniatura por id (`galeria/pi-campo-01/<id>/thumbnail_base64`). Recusa qualquer outro caminho. As leituras ficam em cache em disco, então rodar de novo não baixa de novo.
+- **Volume lido:**
+
+| Leitura | Volume |
+|---|---|
+| Índice de horários | 0,29 MB |
+| 397 miniaturas | 5,0 MB |
+| 5.302 análises, em fatias de 1 dia | 8,2 MB (+1,4 MB da fatia de conferência) |
+| 10 eventos | < 0,01 MB |
+| **Total** | **~14,9 MB** (cota sem custo: ~360 MB por dia) |
+
+- **Ambiente:** `.venv-analise` (Python 3.11, separado do `.venv` do painel), com as versões fixadas em `analise_campo/requirements.txt`: firebase-admin 7.7.0, matplotlib 3.10.8, numpy 2.4.6, pandas 2.3.3 e Pillow 12.3.0. O `.venv-analise/` foi acrescentado ao `.gitignore`.
+- **Etapa 1 (período), confirmada pelo Igor:**
+  - T0 = 14/11/2026 11:52:27 (id `3fdeee14…`): é onde a correlação das bordas com a captura de referência de 18/11 13:50 sobe de 0,04 para 0,33 e não volta mais;
+  - fim = 21/11/2026 17:36:19;
+  - instalação de 09:57:58 a 11:51:57, só como contexto;
+  - enquadramento: acomodação de ~12 px nas primeiras ~24 h e depois estável dentro de 4 px (deslocamento estimado por correlação de fase, conferido com deslocamentos conhecidos).
+- **Principais números:**
+  - 5.242 capturas, com disponibilidade de 99,9% pelo intervalo vigente (30 s até 14/11 12:16:47, depois 120 s);
+  - uma lacuna, 19/11 21:36–21:42 (reboot), e 5 capturas perdidas isoladas;
+  - 247 capturas na fila de 15/11 (05:12:30 a 13:24:31), enviadas a partir das 13:24:48, nenhuma perdida;
+  - latência normal com mediana de 14,7 s e p95 de 21,6 s;
+  - 66,7% marcadas como inadequadas pelos limites provisórios (97 a 100% à noite);
+  - inferência com mediana de 5,05 s e p95 de 5,32 s;
+  - horário confiável em 100%;
+  - nenhum original do campo acima de 1 MB.
+- **Achados para o painel e para a Pi** (só registrados, sem mudança):
+  - o quadro cinza da primeira captura depois de um boot não é detectado pelo diagnóstico de qualidade, e pode gerar original acima de 1 MB (2 casos na instalação);
+  - quadros pretos ao anoitecer em 5 das 7 noites (110 capturas; provável falta de luz na cena, causa não verificada);
+  - a fração de água tem ciclo diário ligado à iluminação.
+- **Testes:** o código da análise não altera o sistema. As conferências foram:
+  - índice e análises com os mesmos 5.242 ids;
+  - a soma das capturas por trecho bate com o total;
+  - o estimador de deslocamento acerta deslocamentos sintéticos (+6/+4, −10/0, 0/−7, 0/0 px);
+  - os valores do `resumo.md` foram conferidos com o `numeros.json`.
+
+  O `deploy\verificar.py` não muda, porque nenhum código do sistema foi tocado.
+- **Como reverter:** apagar `analise_campo/`, `runtime/campo/` e `.venv-analise/` e tirar a linha `.venv-analise/` do `.gitignore`. Nada foi gravado no Firebase.- **Ajustes antes do commit (Igor, 24/11):** no resumo, as 5 capturas perdidas isoladas ficam sem causa sugerida (nenhuma gerou evento; como a falha de câmera hoje não vira evento, os dados não permitem distinguir). As folhas da Etapa 1 (`etapa1_t0.png`, `etapa1_quedas.png`, `etapa1_enquadramento.png` e `etapa1_amostras.csv`) ficam fora do Git, pelo `.gitignore`; o `etapa2_analise.py` lê o `etapa1_amostras.csv`, então para refazer a análise rode antes o `etapa1_folhas.py`. Novos itens no PENDENCIAS para depois da banca: 17 (quadro cinza depois do boot) e 18 (limites do diagnóstico de qualidade para a cena do campo).

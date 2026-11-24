@@ -1,0 +1,7 @@
+# Ambiente próprio da análise de campo (.venv-analise, Python 3.11, como o .venv do painel).
+# Mesmas versões do .venv do painel para as bibliotecas em comum; matplotlib só aqui.
+firebase-admin==7.7.0
+matplotlib==3.10.8
+numpy==2.4.6
+pandas==2.3.3
+Pillow==12.3.0

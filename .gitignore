@@ -6,6 +6,12 @@ __pycache__/
 ia/Masks_RGB_TCC/
 .venv-otimizar/
 .venv-api/
+.venv-analise/
+# Folhas da Etapa 1 da análise de campo (miniaturas; ficam só no PC)
+analise_campo/saidas/etapa1_t0.png
+analise_campo/saidas/etapa1_quedas.png
+analise_campo/saidas/etapa1_enquadramento.png
+analise_campo/saidas/etapa1_amostras.csv
 
 # Ambientes, configurações locais e credenciais
 venv/

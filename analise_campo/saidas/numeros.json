@@ -1,0 +1,620 @@
+{
+ "t0": "14/11/2026 11:52:27",
+ "fim": "21/11/2026 17:36:19",
+ "duracao_h": 173.73,
+ "capturas": 5242,
+ "capturas_galeria": 5242,
+ "so_na_galeria": [],
+ "so_em_analises": [],
+ "instalacao": {
+  "capturas": 60,
+  "inicio": "14/11 09:57:58",
+  "fim": "14/11 11:51:57"
+ },
+ "trechos": [
+  {
+   "inicio": "14/11 11:52:27",
+   "fim": "14/11 12:16:47",
+   "intervalo_s": 30.0,
+   "esperadas": 48,
+   "feitas": 49
+  },
+  {
+   "inicio": "14/11 12:16:47",
+   "fim": "21/11 17:36:19",
+   "intervalo_s": 120.0,
+   "esperadas": 5200,
+   "feitas": 5193
+  }
+ ],
+ "disponibilidade_pct": 99.89,
+ "intervalos_120s": {
+  "115.0": 3,
+  "119.0": 1,
+  "120.0": 5180,
+  "125.0": 2,
+  "240.0": 4,
+  "245.0": 1,
+  "329.0": 1
+ },
+ "capturas_perdidas_isoladas": [
+  [
+   "18/11 20:00:42",
+   "18/11 20:04:42",
+   240
+  ],
+  [
+   "19/11 01:20:43",
+   "19/11 01:24:43",
+   240
+  ],
+  [
+   "19/11 06:08:43",
+   "19/11 06:12:43",
+   240
+  ],
+  [
+   "21/11 14:44:18",
+   "21/11 14:48:18",
+   240
+  ],
+  [
+   "21/11 14:58:18",
+   "21/11 15:02:24",
+   245
+  ]
+ ],
+ "fila": [
+  {
+   "capturas": 247,
+   "primeira": "15/11 05:12:30",
+   "ultima": "15/11 13:24:31",
+   "ultima_normal_antes": "15/11 05:10:30",
+   "primeira_normal_depois": "15/11 13:26:31",
+   "primeira_chegada": "15/11 13:24:48",
+   "ultima_chegada": "15/11 13:31:07",
+   "latencia_max_h": 8.21,
+   "latencia_mediana_h": 4.16
+  }
+ ],
+ "lacunas": [
+  {
+   "inicio": "19/11/2026 21:36:45",
+   "fim": "19/11/2026 21:42:14",
+   "duracao_min": 5.5,
+   "id_antes": "b7545ea1eb9f4ef086fb154ed74d9681",
+   "id_depois": "a671ceaaa599471884a4e429d50c4d13",
+   "tipo": "sem captura"
+  },
+  {
+   "inicio": "15/11/2026 05:12:30",
+   "fim": "15/11/2026 13:24:31",
+   "duracao_min": 492.0,
+   "id_antes": "64d4781fbe824dbb8155b3f07cb0ae12",
+   "id_depois": "aec9c4ddb9254aa589449c8972dd76c4",
+   "tipo": "sem envio: 247 capturas na fila, enviadas a partir de 15/11 13:24:48"
+  }
+ ],
+ "latencia_normal_s": {
+  "mediana": 14.7,
+  "p95": 21.6,
+  "max": 277.1,
+  "n": 4995
+ },
+ "latencia_fila_s": {
+  "mediana": 14969.0,
+  "p95": 28073.2,
+  "max": 29538.1,
+  "n": 247
+ },
+ "latencia_120_300": 2,
+ "brilho_hist": {
+  "0-5": 110,
+  "5-20": 65,
+  "20-40": 2021,
+  "40-60": 34,
+  "60-120": 107,
+  "120-160": 2603,
+  "160-255": 302
+ },
+ "dia_noite": {
+  "dia": 3012,
+  "noite": 2230
+ },
+ "qualidade_por_dia": [
+  {
+   "data": "14/11",
+   "periodo": "dia",
+   "capturas": 234,
+   "inadequadas": 38,
+   "pct": 16.2
+  },
+  {
+   "data": "14/11",
+   "periodo": "noite",
+   "capturas": 166,
+   "inadequadas": 161,
+   "pct": 97.0
+  },
+  {
+   "data": "15/11",
+   "periodo": "dia",
+   "capturas": 405,
+   "inadequadas": 155,
+   "pct": 38.3
+  },
+  {
+   "data": "15/11",
+   "periodo": "noite",
+   "capturas": 315,
+   "inadequadas": 312,
+   "pct": 99.0
+  },
+  {
+   "data": "16/11",
+   "periodo": "dia",
+   "capturas": 403,
+   "inadequadas": 180,
+   "pct": 44.7
+  },
+  {
+   "data": "16/11",
+   "periodo": "noite",
+   "capturas": 317,
+   "inadequadas": 315,
+   "pct": 99.4
+  },
+  {
+   "data": "17/11",
+   "periodo": "dia",
+   "capturas": 402,
+   "inadequadas": 176,
+   "pct": 43.8
+  },
+  {
+   "data": "17/11",
+   "periodo": "noite",
+   "capturas": 318,
+   "inadequadas": 316,
+   "pct": 99.4
+  },
+  {
+   "data": "18/11",
+   "periodo": "dia",
+   "capturas": 405,
+   "inadequadas": 190,
+   "pct": 46.9
+  },
+  {
+   "data": "18/11",
+   "periodo": "noite",
+   "capturas": 314,
+   "inadequadas": 313,
+   "pct": 99.7
+  },
+  {
+   "data": "19/11",
+   "periodo": "dia",
+   "capturas": 406,
+   "inadequadas": 163,
+   "pct": 40.1
+  },
+  {
+   "data": "19/11",
+   "periodo": "noite",
+   "capturas": 310,
+   "inadequadas": 308,
+   "pct": 99.4
+  },
+  {
+   "data": "20/11",
+   "periodo": "dia",
+   "capturas": 386,
+   "inadequadas": 229,
+   "pct": 59.3
+  },
+  {
+   "data": "20/11",
+   "periodo": "noite",
+   "capturas": 334,
+   "inadequadas": 333,
+   "pct": 99.7
+  },
+  {
+   "data": "21/11",
+   "periodo": "dia",
+   "capturas": 371,
+   "inadequadas": 156,
+   "pct": 42.0
+  },
+  {
+   "data": "21/11",
+   "periodo": "noite",
+   "capturas": 156,
+   "inadequadas": 154,
+   "pct": 98.7
+  }
+ ],
+ "inadequadas": 3499,
+ "motivos": [
+  {
+   "periodo": "dia",
+   "motivo": "desfocada ou sem textura",
+   "n": 1
+  },
+  {
+   "periodo": "dia",
+   "motivo": "saturada",
+   "n": 1286
+  },
+  {
+   "periodo": "noite",
+   "motivo": "desfocada ou sem textura",
+   "n": 16
+  },
+  {
+   "periodo": "noite",
+   "motivo": "escura",
+   "n": 34
+  },
+  {
+   "periodo": "noite",
+   "motivo": "escura, desfocada ou sem textura",
+   "n": 2162
+  }
+ ],
+ "motivos_total": {
+  "escura, desfocada ou sem textura": 2162,
+  "(sem alerta)": 1743,
+  "saturada": 1286,
+  "escura": 34,
+  "desfocada ou sem textura": 17
+ },
+ "quadros_cinza": [
+  {
+   "id": "9b04b69282ac455a8ce38f16f459d65c",
+   "hora": "14/11 09:57:58",
+   "brilho": 127.6,
+   "laplaciano": 33772,
+   "imagem_inadequada": false,
+   "motivo": "",
+   "original_bytes": 2263022
+  },
+  {
+   "id": "5af8c80c3fcb421cbe561e2a558f20cc",
+   "hora": "14/11 10:17:19",
+   "brilho": 127.53,
+   "laplaciano": 90063,
+   "imagem_inadequada": true,
+   "motivo": "saturada",
+   "original_bytes": 641445
+  },
+  {
+   "id": "6b4db7beff014dd5939e5e21da400632",
+   "hora": "14/11 11:10:28",
+   "brilho": 127.49,
+   "laplaciano": 88686,
+   "imagem_inadequada": true,
+   "motivo": "saturada",
+   "original_bytes": 652161
+  },
+  {
+   "id": "367e10fac02d4f66b983bbcc17304369",
+   "hora": "14/11 11:29:27",
+   "brilho": 127.81,
+   "laplaciano": 130386,
+   "imagem_inadequada": false,
+   "motivo": "",
+   "original_bytes": 1673793
+  },
+  {
+   "id": "a671ceaaa599471884a4e429d50c4d13",
+   "hora": "19/11 21:42:14",
+   "brilho": 103.37,
+   "laplaciano": 9152,
+   "imagem_inadequada": false,
+   "motivo": "",
+   "original_bytes": 244553
+  }
+ ],
+ "quadros_cinza_sem_analise_lida": [
+  "13/11/2026 06:42:41",
+  "13/11/2026 20:10:12"
+ ],
+ "quadros_pretos": [
+  {
+   "inicio": "15/11 18:46:32",
+   "fim": "15/11 18:54:32",
+   "capturas": 5,
+   "inadequadas": 5
+  },
+  {
+   "inicio": "16/11 18:46:35",
+   "fim": "16/11 20:40:35",
+   "capturas": 58,
+   "inadequadas": 58
+  },
+  {
+   "inicio": "17/11 18:42:38",
+   "fim": "17/11 19:14:38",
+   "capturas": 17,
+   "inadequadas": 17
+  },
+  {
+   "inicio": "19/11 18:48:45",
+   "fim": "19/11 19:06:45",
+   "capturas": 10,
+   "inadequadas": 10
+  },
+  {
+   "inicio": "20/11 18:28:16",
+   "fim": "20/11 19:06:16",
+   "capturas": 20,
+   "inadequadas": 20
+  }
+ ],
+ "agua_por_dia": [
+  {
+   "data": "14/11",
+   "periodo": "dia",
+   "min": 0.0001,
+   "median": 0.0688,
+   "max": 0.3759,
+   "size": 234
+  },
+  {
+   "data": "14/11",
+   "periodo": "noite",
+   "min": 0.0,
+   "median": 0.0009,
+   "max": 0.0279,
+   "size": 166
+  },
+  {
+   "data": "15/11",
+   "periodo": "dia",
+   "min": 0.0,
+   "median": 0.0667,
+   "max": 0.3969,
+   "size": 405
+  },
+  {
+   "data": "15/11",
+   "periodo": "noite",
+   "min": 0.0,
+   "median": 0.0009,
+   "max": 0.0344,
+   "size": 315
+  },
+  {
+   "data": "16/11",
+   "periodo": "dia",
+   "min": 0.0041,
+   "median": 0.0572,
+   "max": 0.3649,
+   "size": 403
+  },
+  {
+   "data": "16/11",
+   "periodo": "noite",
+   "min": 0.0,
+   "median": 0.0054,
+   "max": 0.1664,
+   "size": 317
+  },
+  {
+   "data": "17/11",
+   "periodo": "dia",
+   "min": 0.0,
+   "median": 0.0971,
+   "max": 0.458,
+   "size": 402
+  },
+  {
+   "data": "17/11",
+   "periodo": "noite",
+   "min": 0.0,
+   "median": 0.0017,
+   "max": 0.104,
+   "size": 318
+  },
+  {
+   "data": "18/11",
+   "periodo": "dia",
+   "min": 0.0055,
+   "median": 0.0973,
+   "max": 0.4167,
+   "size": 405
+  },
+  {
+   "data": "18/11",
+   "periodo": "noite",
+   "min": 0.0,
+   "median": 0.003,
+   "max": 0.0816,
+   "size": 314
+  },
+  {
+   "data": "19/11",
+   "periodo": "dia",
+   "min": 0.0012,
+   "median": 0.0701,
+   "max": 0.4823,
+   "size": 405
+  },
+  {
+   "data": "19/11",
+   "periodo": "noite",
+   "min": 0.0,
+   "median": 0.0095,
+   "max": 0.0947,
+   "size": 310
+  },
+  {
+   "data": "20/11",
+   "periodo": "dia",
+   "min": 0.001,
+   "median": 0.1095,
+   "max": 0.5184,
+   "size": 386
+  },
+  {
+   "data": "20/11",
+   "periodo": "noite",
+   "min": 0.0,
+   "median": 0.0186,
+   "max": 0.0871,
+   "size": 334
+  },
+  {
+   "data": "21/11",
+   "periodo": "dia",
+   "min": 0.0003,
+   "median": 0.0852,
+   "max": 0.3597,
+   "size": 371
+  },
+  {
+   "data": "21/11",
+   "periodo": "noite",
+   "min": 0.004,
+   "median": 0.0381,
+   "max": 0.0697,
+   "size": 156
+  }
+ ],
+ "agua_geral": {
+  "dia": {
+   "min": 0.0,
+   "mediana": 0.08,
+   "max": 0.5184
+  },
+  "noite": {
+   "min": 0.0,
+   "mediana": 0.0054,
+   "max": 0.1664
+  }
+ },
+ "agua_zero": {
+  "dia": 2,
+  "noite": 126
+ },
+ "agua_excluidas_quadro_cinza": 1,
+ "inferencia_ms": {
+  "mediana": 5050,
+  "p95": 5324,
+  "max": 5788,
+  "min": 4884
+ },
+ "horario_nao_confiavel": 0,
+ "horario_sem_campo": 0,
+ "originais_bytes": {
+  "mediana": 390187,
+  "max": 605871,
+  "acima_1MB": 0
+ },
+ "originais_por_periodo": {
+  "dia": 427113,
+  "noite": 317398
+ },
+ "eventos": [
+  {
+   "hora": "14/11/2026 09:57:59",
+   "tipo": "reinicio_sincronizador",
+   "severidade": "info",
+   "mensagem": "Sincronizador iniciado no modo cloud_run",
+   "detalhes": null,
+   "fase": "instalação"
+  },
+  {
+   "hora": "14/11/2026 10:00:58",
+   "tipo": "config_aplicada",
+   "severidade": "info",
+   "mensagem": "Configuração da nuvem aplicada",
+   "detalhes": {
+    "critical_level_cm": 100.0,
+    "interval_seconds": 30.0,
+    "revisao": "613eb486478749fbb75e03416d69c170"
+   },
+   "fase": "instalação"
+  },
+  {
+   "hora": "14/11/2026 10:25:29",
+   "tipo": "reinicio_sincronizador",
+   "severidade": "info",
+   "mensagem": "Sincronizador iniciado no modo cloud_run",
+   "detalhes": null,
+   "fase": "instalação"
+  },
+  {
+   "hora": "14/11/2026 10:25:31",
+   "tipo": "reinicio_sincronizador",
+   "severidade": "info",
+   "mensagem": "Sincronizador iniciado no modo cloud_run",
+   "detalhes": null,
+   "fase": "instalação"
+  },
+  {
+   "hora": "14/11/2026 11:04:56",
+   "tipo": "reinicio_sincronizador",
+   "severidade": "info",
+   "mensagem": "Sincronizador iniciado no modo cloud_run",
+   "detalhes": null,
+   "fase": "instalação"
+  },
+  {
+   "hora": "14/11/2026 11:41:00",
+   "tipo": "config_aplicada",
+   "severidade": "info",
+   "mensagem": "Configuração da nuvem aplicada",
+   "detalhes": {
+    "critical_level_cm": 100.0,
+    "interval_seconds": 120.0,
+    "revisao": "929d4a5049b84ec68df4d1532d58bd2a"
+   },
+   "fase": "instalação"
+  },
+  {
+   "hora": "14/11/2026 11:51:15",
+   "tipo": "config_aplicada",
+   "severidade": "info",
+   "mensagem": "Configuração da nuvem aplicada",
+   "detalhes": {
+    "critical_level_cm": 100.0,
+    "interval_seconds": 30.0,
+    "revisao": "228c5f30df474aa698b54c614da4c45f"
+   },
+   "fase": "instalação"
+  },
+  {
+   "hora": "14/11/2026 12:16:47",
+   "tipo": "config_aplicada",
+   "severidade": "info",
+   "mensagem": "Configuração da nuvem aplicada",
+   "detalhes": {
+    "critical_level_cm": 100.0,
+    "interval_seconds": 120.0,
+    "revisao": "35483d15963244aab78a1907a754a693"
+   },
+   "fase": "campo"
+  },
+  {
+   "hora": "15/11/2026 05:21:43",
+   "tipo": "envio_atrasado",
+   "severidade": "aviso",
+   "mensagem": "Envio à nuvem atrasado",
+   "detalhes": {
+    "motivo": "GET /v1/configuracao sem rede (ConnectionError)"
+   },
+   "fase": "campo"
+  },
+  {
+   "hora": "19/11/2026 21:35:15",
+   "tipo": "reinicio_sincronizador",
+   "severidade": "info",
+   "mensagem": "Sincronizador iniciado no modo cloud_run",
+   "detalhes": null,
+   "fase": "campo"
+  }
+ ]
+}
