@@ -41,7 +41,7 @@ Análise de 24/11/2026, feita só com leituras do Firebase (Realtime Database), 
 - **Fim:** a conexão voltou por volta das **13:24**. A primeira captura da fila chegou à API às 13:24:48 e a última às 13:31:07, e às 13:26:31 a Pi já voltava a enviar na hora.
 - **Capturas offline:** **247**, de 05:12:30 a 13:24:31, todas feitas sem rede e enviadas depois. Nenhuma se perdeu, e todas chegaram com o horário da captura.
 - **Tempo na fila:** mediana de 4,2 h e máximo de 8,2 h.
-- **Causa:** não aparece nos dados.
+- **Causa, informada pelos autores:** queda da internet da operadora do Wi-Fi da casa onde o pi-campo-01 estava instalado. No campo, a Pi usava esse Wi-Fi, não um modem 4G. Não houve falha da Raspberry. Os dados só mostram a falta de rede (evento `envio_atrasado` e capturas na fila); a causa vem do relato dos autores, não de um registro do sistema.
 
 ### Latência (da captura até a chegada à API)
 
@@ -141,7 +141,7 @@ As linhas usam a data do calendário. A "noite" de cada data junta a madrugada e
 - **Não há medida de nível nem validação em cm.** A calibração ficou desligada (`calibrated = false`, "Calibração não confirmada"), não houve leitura manual do nível no local e a escala provisória da parede de tijolos reprovou no teste de resolução (12,5 px em 10 cm, para um mínimo de 23 px).
 - **Não é possível dizer se houve cheia ou variação de nível no período** a partir destes dados.
 - **O diagnóstico de qualidade não diz se a imagem é aproveitável.** Os limites são provisórios e não foram validados para esta cena.
-- **Causas não verificadas:** a queda de rede de 15/11, as 5 capturas perdidas isoladas, os quadros pretos ao anoitecer, o fim das capturas às 17:36 e o padrão diário da inferência.
+- **Causas não verificadas:** as 5 capturas perdidas isoladas, os quadros pretos ao anoitecer, o fim das capturas às 17:36 e o padrão diário da inferência. A causa da queda de 15/11 (internet da operadora do Wi-Fi da casa) foi **informada pelos autores**, sem registro independente nos dados.
 - **Desempenho da segmentação no campo:** não há máscaras de referência das imagens do campo, então nenhuma métrica de acerto (IoU) foi calculada sobre elas.
 
 ## 5. Arquivos

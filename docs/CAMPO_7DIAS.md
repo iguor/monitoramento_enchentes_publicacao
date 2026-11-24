@@ -5,7 +5,11 @@ Preparado na noite de 10 para 11/11/2026. Cada bloco só é executado com aprova
 senhas são digitados pelo Igor. Nada aqui apaga dados: o banco antigo é arquivado (renomeado).
 
 Contexto de campo: sem tomada; dois powerbanks alternados (cada troca é um corte ou um poweroff);
-Pi e câmera numa caixa plástica com lona; modem 4G separado.
+Pi e câmera numa caixa plástica com lona; rede planejada: modem 4G separado.
+
+> **Nota de 24/11/2026 (informada pelos autores):** no campo (14 a 21/11/2026), a Pi usou o **Wi-Fi da casa**
+> onde estava instalada, e não o modem 4G. As menções ao modem neste roteiro descrevem o plano, não o que foi
+> usado. A queda de conexão de 15/11 (05:12 a ~13:24) foi da internet da operadora desse Wi-Fi.
 
 ## O que mudou no código (blocos a e b)
 
