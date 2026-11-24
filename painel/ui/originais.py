@@ -63,6 +63,19 @@ def _plano(estado, itens):
     return estimativa(itens, tamanhos, estado['inicio'])
 
 
+OK_PREFIXO = 'originais_lote_ok_'   # uma caixa de confirmação por parte: cada parte começa desmarcada
+
+
+def _limpar_confirmacoes():
+    for chave in [k for k in st.session_state if str(k).startswith(OK_PREFIXO)]:
+        del st.session_state[chave]
+
+
+def _marcar_baixada(estado, numero):
+    """Callback do botão de download: registra o clique (o navegador recebe o arquivo nesse clique)."""
+    estado['baixada'] = numero
+
+
 def lote(client, start_ms, end_ms, sufixo):
     """Download em lote (só ADM): estimativa pela listagem do bucket, partes planejadas antes e montadas uma por vez."""
     with st.expander('Baixar originais do período (ADM)'):
@@ -74,7 +87,7 @@ def lote(client, start_ms, end_ms, sufixo):
         if estado.get('assinatura') != assinatura:   # trocar o período descarta a lista e a parte montada
             estado.clear()
             estado['assinatura'] = assinatura
-            st.session_state.pop('originais_lote_ok', None)
+            _limpar_confirmacoes()
         st.caption(f'Os originais do período da Galeria vão em partes de até {MAX_ITENS} imagens e '
                    f'{formatar_tamanho(MAX_BYTES)}, montadas uma por vez só depois da confirmação. Cada ZIP leva um '
                    'manifesto.csv com o caminho usado e o SHA-256.')
@@ -88,52 +101,69 @@ def lote(client, start_ms, end_ms, sufixo):
                 raise
             except OSError:
                 tamanhos = None
-            estado.update(itens=itens, tamanhos=tamanhos, inicio=0, parte=0, zip=None)
+            estado.update(itens=itens, tamanhos=tamanhos, inicio=0, parte=0, zip=None, baixada=0)
+            st.rerun()   # o botão "Preparar" some já no clique
+        st.caption('Período preparado. Use Recomeçar para refazer.')
         itens = estado['itens']
         if not itens:
             st.info('Nenhuma captura neste período.')
-            return
-        e = _plano(estado, itens)
-        if e['exata']:
-            st.write(f"**{e['imagens']} imagens**, {formatar_tamanho(e['bytes'])} no total (tamanhos lidos do Storage), "
-                     f"em {e['partes']} parte(s). Usa {e['cota_pct']:.1f}% da cota mensal sem custo de 50.000 downloads do Storage.")
-            if e['sem_original']:
-                st.caption(f"{e['sem_original']} captura(s) sem original na pasta calculada: a montagem tenta a imagem_url "
-                           'e, se não houver, lista como ausente no manifesto.')
         else:
-            st.write(f"**{e['imagens']} imagens**, cerca de {formatar_tamanho(e['bytes'])} (estimativa pela média de campo de "
-                     f"~300 KB por imagem; no máximo 1 MB cada), em cerca de {e['partes']} parte(s). "
-                     f"Usa {e['cota_pct']:.1f}% da cota mensal sem custo de 50.000 downloads do Storage.")
-            st.caption('Não foi possível ler os tamanhos no Storage agora; as partes são cortadas na montagem pelo limite de tamanho.')
-        parte = estado.get('zip')
-        if parte is not None:
-            st.download_button(f"Baixar parte {estado['parte']} (ZIP, {formatar_tamanho(len(parte.conteudo))})", parte.conteudo,
-                               f"originais_{client.device}_{sufixo}_parte{estado['parte']:02d}.zip", 'application/zip',
-                               key='originais_lote_zip', on_click='ignore')
-            st.caption(f"Parte {estado['parte']}: imagens {parte.inicio+1} a {parte.proximo} de {len(itens)} · "
-                       f"{parte.contagem('incluído')} incluída(s), {parte.contagem('ausente')} ausente(s), "
-                       f"{parte.contagem('erro')} com erro, {parte.alternativas} pela imagem_url (alternativa).")
-        restantes = e['partes_restantes']
-        if not restantes:
-            st.success('Todas as partes do período foram montadas.')
-        else:
-            comeco, fim = restantes[0]
-            numero = estado['parte'] + 1
-            confirmado = st.checkbox(f'Confirmo o download dos originais da parte {numero} de {estado["parte"] + len(restantes)} '
-                                     f'(imagens {comeco+1} a {fim} de {len(itens)})', key='originais_lote_ok')
-            if st.button(f'Montar parte {numero}', key='originais_lote_montar', disabled=not confirmado):
-                estado['zip'] = None   # libera a parte anterior antes de montar a próxima
-                try:
-                    with st.spinner('Baixando os originais do Storage...'):
-                        nova = client.originais_parte(itens, comeco)
-                except PermissionError:
-                    raise
-                except (ConnectionError, OSError) as exc:
-                    st.warning(str(exc) or 'Não foi possível montar a parte agora.')
-                else:
-                    estado.update(zip=nova, inicio=nova.proximo, parte=numero)
-                    st.rerun()   # redesenha com o botão de download da parte nova
+            _partes(client, estado, itens, sufixo)
         if st.button('Recomeçar', key='originais_lote_recomecar'):
             estado.clear()
-            st.session_state.pop('originais_lote_ok', None)
+            _limpar_confirmacoes()
             st.rerun()
+
+
+def _partes(client, estado, itens, sufixo):
+    e = _plano(estado, itens)
+    if e['exata']:
+        st.write(f"**{e['imagens']} imagens**, {formatar_tamanho(e['bytes'])} no total (tamanhos lidos do Storage), "
+                 f"em {e['partes']} parte(s). Usa {e['cota_pct']:.1f}% da cota mensal sem custo de 50.000 downloads do Storage.")
+        # Comparação dos ids da Galeria com a listagem já feita: nenhuma leitura a mais.
+        if e['sem_original']:
+            st.warning(f"{e['sem_original']} de {e['imagens']} captura(s) da Galeria não têm original no Storage "
+                       '(pasta calculada) e aparecerão como ausentes no manifesto. A montagem ainda tenta a imagem_url '
+                       'de cada uma; se ela apontar para outro objeto, o original entra como alternativa.')
+        else:
+            st.caption(f"Todas as {e['imagens']} capturas da Galeria têm original no Storage.")
+    else:
+        st.write(f"**{e['imagens']} imagens**, cerca de {formatar_tamanho(e['bytes'])} (estimativa pela média de campo de "
+                 f"~300 KB por imagem; no máximo 1 MB cada), em cerca de {e['partes']} parte(s). "
+                 f"Usa {e['cota_pct']:.1f}% da cota mensal sem custo de 50.000 downloads do Storage.")
+        st.caption('Não foi possível ler os tamanhos no Storage agora: as partes são cortadas na montagem pelo limite de '
+                   'tamanho, e as capturas sem original só aparecem no manifesto.')
+    parte, atual = estado.get('zip'), estado['parte']
+    if parte is not None:
+        st.download_button(f"Baixar parte {atual} (ZIP, {formatar_tamanho(len(parte.conteudo))})", parte.conteudo,
+                           f"originais_{client.device}_{sufixo}_parte{atual:02d}.zip", 'application/zip',
+                           key='originais_lote_zip', on_click=_marcar_baixada, args=(estado, atual))
+        st.caption(f"Parte {atual}: imagens {parte.inicio+1} a {parte.proximo} de {len(itens)} · "
+                   f"{parte.contagem('incluído')} incluída(s), {parte.contagem('ausente')} ausente(s), "
+                   f"{parte.contagem('erro')} com erro, {parte.alternativas} pela imagem_url (alternativa).")
+    restantes = e['partes_restantes']
+    if not restantes:
+        st.success('Todas as partes do período foram montadas.')
+        return
+    comeco, fim = restantes[0]
+    numero = atual + 1
+    pendente = parte is not None and estado.get('baixada') != atual
+    if parte is not None:
+        st.info(f'Baixe a parte {atual} antes de montar a parte {numero}: ela será descartada da memória.')
+    confirmado = st.checkbox(f'Confirmo o download dos originais da parte {numero} de {atual + len(restantes)} '
+                             f'(imagens {comeco+1} a {fim} de {len(itens)})', key=OK_PREFIXO+str(numero))
+    if pendente:
+        st.caption(f'"Montar parte {numero}" é liberado depois do clique em "Baixar parte {atual}".')
+    if st.button(f'Montar parte {numero}', key='originais_lote_montar', disabled=not confirmado or pendente):
+        estado['zip'] = None   # libera a parte anterior antes de montar a próxima
+        try:
+            with st.spinner('Baixando os originais do Storage...'):
+                nova = client.originais_parte(itens, comeco)
+        except PermissionError:
+            raise
+        except (ConnectionError, OSError) as exc:
+            st.warning(str(exc) or 'Não foi possível montar a parte agora.')
+        else:
+            estado.update(zip=nova, inicio=nova.proximo, parte=numero)
+            _limpar_confirmacoes()
+            st.rerun()   # redesenha com o botão de download da parte nova

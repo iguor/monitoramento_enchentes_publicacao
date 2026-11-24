@@ -411,12 +411,76 @@ ver_e_baixar(client, dict(id='c1', timestamp_ms=1_763_253_000_000), 'originais/p
         self.client.originais_parte.assert_not_called()
         montar = next(b for b in app.button if b.label == 'Montar parte 1')
         self.assertTrue(montar.disabled)
-        app.checkbox(key='originais_lote_ok').check().run()
+        app.checkbox(key='originais_lote_ok_1').check().run()
         next(b for b in app.button if b.label == 'Montar parte 1').click().run()
         self.assertFalse(app.exception)
         self.assertEqual(self.client.originais_parte.call_count, 1)
         self.assertTrue(any(s.value == 'Todas as partes do período foram montadas.' for s in app.success))
 
+    def preparar(self, app):
+        next(b for b in app.button if b.label == 'Preparar download do período').click().run()
+        self.assertFalse(app.exception)
+        return app
+
+    def test_a_preparar_some_no_clique(self):
+        app = self.preparar(self.open())
+        self.assertFalse(any(b.label == 'Preparar download do período' for b in app.button))   # sem esperar outro redesenho
+        self.assertTrue(any(c.value == 'Período preparado. Use Recomeçar para refazer.' for c in app.caption))
+        self.assertEqual(self.client.gallery_times.call_count, 1)
+        next(b for b in app.button if b.label == 'Recomeçar').click().run()
+        self.assertTrue(any(b.label == 'Preparar download do período' for b in app.button))
+
+    def test_b_capturas_sem_original_pela_listagem(self):
+        app = self.open()
+        self.client.original_sizes.side_effect = lambda s, e: {'img00': 300_000}   # img01 e img02 fora da listagem
+        app = self.preparar(app)
+        self.assertEqual(self.client.original_sizes.call_count, 1)   # a mesma listagem da estimativa, nada a mais
+        self.client.original.assert_not_called()
+        self.assertTrue(any('2 de 3 captura(s) da Galeria não têm original no Storage' in w.value
+                            and 'ausentes no manifesto' in w.value for w in app.warning))
+        app = self.preparar(self.open())   # todas com original
+        self.assertTrue(any(c.value == 'Todas as 3 capturas da Galeria têm original no Storage.' for c in app.caption))
+        self.assertFalse(any('não têm original' in w.value for w in app.warning))
+
+    def tres_partes(self):
+        """Originais de 30 MB: uma imagem por parte (40 MB por parte), três partes."""
+        app = self.open()
+        self.client.original_sizes.side_effect = lambda s, e: {f'img{i:02d}': 30_000_000 for i in range(3)}
+        self.client.originais_parte.side_effect = lambda itens, inicio: originais_lote.Parte(
+            b'PK', inicio, inicio + 1, [dict(status='incluído', caminho_usado='calculado')])
+        app = self.preparar(app)
+        app.checkbox(key='originais_lote_ok_1').check().run()
+        next(b for b in app.button if b.label == 'Montar parte 1').click().run()
+        self.assertFalse(app.exception)
+        return app
+
+    def test_c_cada_parte_exige_confirmacao_nova(self):
+        app = self.tres_partes()
+        self.assertFalse(app.checkbox(key='originais_lote_ok_2').value)   # não herda a marcação da parte 1
+        self.assertNotIn('originais_lote_ok_1', app.session_state)
+        self.assertTrue(any('parte 2 de 3' in c.label for c in app.checkbox))
+
+    def test_d_aviso_e_montar_so_depois_do_download(self):
+        app = self.tres_partes()
+        self.assertTrue(any(i.value == 'Baixe a parte 1 antes de montar a parte 2: ela será descartada da memória.' for i in app.info))
+        app.checkbox(key='originais_lote_ok_2').check().run()
+        self.assertTrue(next(b for b in app.button if b.label == 'Montar parte 2').disabled)   # parte 1 ainda não baixada
+        # O AppTest não clica em download_button: o callback do botão é chamado como o Streamlit faz no clique.
+        from ui.originais import _marcar_baixada
+        _marcar_baixada(app.session_state['originais_lote'], 1)
+        app.run()
+        montar = next(b for b in app.button if b.label == 'Montar parte 2')
+        self.assertFalse(montar.disabled)
+        montar.click().run()
+        self.assertEqual([c.args[1] for c in self.client.originais_parte.call_args_list], [0, 1])
+        self.assertFalse(app.checkbox(key='originais_lote_ok_3').value)
+        self.assertTrue(next(b for b in app.button if b.label == 'Montar parte 3').disabled)   # parte 2 ainda não baixada
+
+    def test_d_callback_do_download_registra_a_parte(self):
+        from ui.originais import _marcar_baixada
+        estado = {'parte': 2}
+        _marcar_baixada(estado, 2)
+        self.assertEqual(estado['baixada'], 2)
     def test_visitante_nao_ve_o_lote(self):
         app = self.open('visitante@demo.com', 'Visita@12345')
         self.assertFalse(any(b.label == 'Preparar download do período' for b in app.button))
