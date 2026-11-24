@@ -96,9 +96,16 @@ class AtalhosTests(unittest.TestCase):
 
 class HoraDigitadaTests(unittest.TestCase):
     def test_formatos_aceitos(self):
-        for texto in ('930', '0930', '09:30', '9:30', '9h30', ' 09H30 '):
+        for texto in ('0930', '09:30', ' 09:30 '):
             self.assertEqual(ler_hora(texto), time(9, 30), texto)
         self.assertEqual(ler_hora('2359'), time(23, 59))
+        self.assertEqual(ler_hora('1000'), time(10, 0))
+
+    def test_so_hora_completa(self):
+        # Pedido de 23/11/2026: sem formatos quebrados; a hora tem de vir completa (HH:MM ou HHMM).
+        for texto in ('930', '9:30', '9h30', '09H30', '10h15', '9.30', '09:3'):
+            with self.assertRaisesRegex(ValueError, 'Digite a hora completa, HH:MM ou HHMM'):
+                ler_hora(texto)
 
     def test_recusas_com_mensagem(self):
         with self.assertRaisesRegex(ValueError, '24:00 não existe'):
@@ -106,7 +113,7 @@ class HoraDigitadaTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'minutos vão de 00 a 59'):
             ler_hora('09:60')
         for texto in ('', 'abc', '9', '12345'):
-            with self.assertRaisesRegex(ValueError, 'Use HH:MM'):
+            with self.assertRaisesRegex(ValueError, 'HH:MM ou HHMM'):
                 ler_hora(texto)
 
 

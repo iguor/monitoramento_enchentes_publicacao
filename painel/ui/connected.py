@@ -221,7 +221,7 @@ def period_selection(page, client):
     choice = st.selectbox('Período', [*PERIODS, CUSTOM], index=1, key='periodo_'+page)
     if choice == CUSTOM:
         from ui import periodo
-        return periodo.formulario('periodo_personalizado_'+page)
+        return periodo.formulario('periodo_personalizado_'+page, faixa=periodo.limites(client, ate_hoje=page == 'Logs'))
     return PERIODS[choice]
 
 

@@ -20,7 +20,7 @@ Atualizado em 23/11/2026 (itens 1, 2 e 3 concluídos; item 4 adiado para depois 
 
 5. **Falha da câmera como evento.** Hoje a falha aparece só no heartbeat enquanto dura e não fica em Logs → Eventos do sistema (item 7 do pacote "robustez do coletor").
 6. **Retenção na nuvem.** Sem limpeza, só a galeria chega a 1 GB em cerca de 87 dias (720 capturas por dia). Definir política para miniaturas, prévias e originais.
-7. **Campo de hora no celular.** `MODO_HORA = 'texto'` porque o `st.time_input` não pôde ser conferido no celular. Testar e decidir.
+7. **Campo de hora no celular.** Em 23/11/2026 o campo de texto passou a aceitar só a hora completa (HH:MM ou HHMM) e a mostrar HH:MM ao aplicar; o calendário ficou limitado às datas com capturas. `MODO_HORA = 'texto'` porque o `st.time_input` não pôde ser conferido no celular. Testar e decidir.
 8. **Regras do alerta por e-mail.** Revisar as decisões conservadoras de 11/11: aviso de "nível normalizado" também por e-mail, no máximo 1 alerta de teste por minuto, até 3 tentativas de envio.
 
 ## Raspberry e modelo

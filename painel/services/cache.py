@@ -102,6 +102,23 @@ class HistoryStore:
         return sorted(rows, key=lambda r: (r.get('timestamp_ms', 0), r['id']), reverse=True)
 
 
+class TTLCache:
+    """Valores pequenos com validade em segundos (ex.: primeira e última captura de cada dispositivo)."""
+    def __init__(self, ttl_s, clock=time.time):
+        self.ttl_s, self.clock, self.items, self.lock = ttl_s, clock, {}, threading.Lock()
+
+    def get(self, key):
+        with self.lock:
+            item = self.items.get(key)
+            if item is None or self.clock() - item[0] >= self.ttl_s:
+                return None
+            return item[1]
+
+    def put(self, key, value):
+        with self.lock:
+            self.items[key] = (self.clock(), value)
+
+
 _LOCK = threading.Lock()
 _STORES = {}
 IMAGES = ImageCache(max_entries=64)
@@ -112,6 +129,9 @@ ORIGINAIS_URL = ImageCache(max_entries=512)
 # Consultas de intervalos personalizados já fechados: 8 entradas e no máximo 30 MB no total
 # (8 consultas de 7 dias somariam cerca de 60 MB na memória do Streamlit Cloud).
 RANGES = ImageCache(max_entries=8, max_bytes=30_000_000)
+# Primeira e última captura por (projeto, dispositivo), para os limites do calendário de período:
+# duas consultas de 1 item (~100 B) a cada 5 min por servidor, só enquanto alguém usa as telas de período.
+LIMITES = TTLCache(ttl_s=300)
 
 
 def history(*key):

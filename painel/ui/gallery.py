@@ -38,7 +38,7 @@ def render(client, admin=False):
     st.subheader('Galeria de capturas')
     st.caption('Miniaturas das capturas da câmera guardadas no Firebase. Imagens de teste não entram. Horários de Brasília.')
     # Só "Aplicar" (ou "Atualizar galeria") consulta o Firebase; editar os campos não consulta.
-    interval = periodo.formulario(CHAVE)
+    interval = periodo.formulario(CHAVE, faixa=periodo.limites(client))
     start_ms, end_ms = interval.inicio_ms, interval.fim_ms
     # "Atualizar galeria": num intervalo "até agora" o fim passa para o horário atual; num intervalo
     # fechado o período fica igual. Nos dois casos a página baixada é descartada e consultada de novo.

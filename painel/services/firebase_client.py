@@ -278,6 +278,28 @@ class FirebaseClient:
         except Exception:
             raise ConnectionError('Não foi possível contar as imagens da Galeria') from None
 
+    def capture_bounds(self):
+        """(primeira, última) captura do dispositivo em ms, pelo índice galeria_tempos: limitToFirst(1) e
+        limitToLast(1), ~50 B cada, sem baixar o histórico. None sem capturas. Cache de 5 min (LIMITES)."""
+        from services.cache import LIMITES
+        self.backend.current_user(self.token)
+        key = (self.backend.settings.project_id, self.device)
+        cached = LIMITES.get(key)
+        if cached is not None:
+            return cached or None
+        try:
+            ref = lambda: self._reference('galeria_tempos/'+self.device).order_by_value()
+            primeira = self._measured(ref().limit_to_first(1).get() or {}, 'galeria_tempos')
+            ultima = self._measured(ref().limit_to_last(1).get() or {}, 'galeria_tempos')
+        except PermissionError:
+            raise
+        except Exception:
+            raise ConnectionError('Não foi possível consultar a primeira e a última captura') from None
+        valores = [v for v in (*primeira.values(), *ultima.values()) if isinstance(v, (int, float)) and not isinstance(v, bool)]
+        limites = (int(min(valores)), int(max(valores))) if valores else ()
+        LIMITES.put(key, limites)
+        return limites or None
+
     def gallery_count(self, start_ms, end_ms):
         """Total de capturas no período pelo índice leve galeria_tempos (só o horário de cada id, ~50 B)."""
         return len(self._gallery_times(start_ms, end_ms))

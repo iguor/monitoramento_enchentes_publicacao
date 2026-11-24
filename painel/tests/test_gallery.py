@@ -215,9 +215,14 @@ class GalleryPageTests(unittest.TestCase):
         next(b for b in app.button if b.label == 'Aplicar').click().run()
         self.assertTrue(any('minutos vão de 00 a 59' in e.value for e in app.error))
         self.assertEqual(len(self.counts()), 1)  # só a consulta inicial
-        app.text_input(key='galeria_periodo_hi').set_value('930')  # digitação curta: 09:30
-        app.text_input(key='galeria_periodo_hf').set_value('10h15')
+        app.text_input(key='galeria_periodo_hi').set_value('930')  # hora incompleta: recusada
+        app.text_input(key='galeria_periodo_hf').set_value('10:15')
         next(b for b in app.button if b.label == 'Aplicar').click().run()
+        self.assertTrue(any('Digite a hora completa' in e.value for e in app.error))
+        self.assertEqual(len(self.counts()), 1)
+        app.text_input(key='galeria_periodo_hi').set_value('0930')  # HHMM completa: aplicada e mostrada como 09:30
+        next(b for b in app.button if b.label == 'Aplicar').click().run()
+        self.assertEqual(app.text_input(key='galeria_periodo_hi').value, '09:30')
         nine_thirty = ms(datetime.combine(self.now.date(), time(9, 30), BRASILIA))
         self.assertEqual(self.counts()[-1], (nine_thirty, nine_thirty + 45*60_000 + 59_999))
 
