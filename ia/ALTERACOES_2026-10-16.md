@@ -464,3 +464,36 @@ Pedido do Igor para a banca de 25/11. Só leitura no Firebase real, aprovada por
 - **Tela da Análise IA (pedido do Igor, 24/11):** sai a lista de montagens de teste (`predicao_*.png`); a página processa só imagens enviadas por upload. O resultado mostra imagem, todas as classes e sobreposição, e abaixo as quatro camadas (Fundo, Vegetação, Margem, Água) com a porcentagem de cada uma, como na Home. O botão de download passa a entregar um ZIP com a máscara de todas as classes e uma máscara por camada. O plano continua 256 × 256 (o 320 é só a largura da miniatura da Galeria).
 - **Testes:** em `painel/tests/test_vision.py`, modelo final por padrão (com `.tflite` e contrato presentes), variável do ambiente prevalece, quatro camadas com 25% cada numa máscara sintética e conteúdo do ZIP; em `painel/tests/test_received_results.py`, a Análise IA não oferece mais as montagens de teste.
 - **Como reverter:** desfazer o commit.
+
+## Teste no rio de 24/11/2026 (pi-campo-01): análise para a banca
+
+Pedido do Igor em 24/11, para os slides de 25/11. Só leitura, autorizada pelo Igor: `galeria_tempos`, `analises`, `eventos` e `configuracoes` do `pi-campo-01` no dia 24/11, e os originais das janelas no Cloud Storage. Nada foi gravado no Firebase nem no Storage, e a Raspberry não foi acessada.
+
+- **Antes:** sem análise do teste no rio.
+- **Depois:** `analise_campo/teste_rio_2411/` com quatro arquivos:
+  - `comum.py`: janelas e leitor restrito aos nós aprovados;
+  - `leitura.py`: RTDB e originais, gera `capturas_2411.csv`;
+  - `reprocessar.py`: modelo final por `IARAH_MODEL`;
+  - `figuras.py`: `r1` a `r5` e `numeros_2411.json`.
+
+  As saídas e o `resumo.md` ficam em `saidas/`, e os dados baixados em `runtime/campo_2411/` (fora do Git, já coberto por `runtime/`).
+- **Leitor:** `analise_campo/leitor.py` passou a aceitar outra pasta de dados e outra lista de caminhos (`Leitor(dados=..., permitidos=...)`) e ganhou `por_valor`. Sem argumentos, o comportamento da análise de 14 a 21/11 é o mesmo.
+- **Bucket:** a `runtime/firebase-config.json` do PC está com `storage_bucket` vazio e não foi alterada. O download usa o nome do bucket do projeto (`iarah-c569a.firebasestorage.app`) só dentro de `comum.baixar_original`, que baixa apenas `originais/pi-campo-01/<dia UTC>/<id>.jpg` e nunca lista nem grava.
+- **Ambientes:** o reprocessamento roda no `.venv-otimizar`, porque o `.venv-analise` não tem o runtime TFLite e nada foi instalado. Leitura e figuras rodam no `.venv-analise`.
+- **Volume:** RTDB 0,25 MB; Storage 101 originais, 25,2 MB.
+- **Números:**
+  - 137 capturas no dia (17:04:15 a 18:23:35): 101 nas janelas e 36 fora, descartadas;
+  - por janela: P1 27, P2 28, P3 24, P4a 10, P4b 6, Pote 6, todas a 30 s;
+  - % de água mediana: P1 69,9, P2 57,2, P3 30,3, P4a 38,9, P4b 73,2 e pote 88,9;
+  - reprocessado no PC igual ao gravado pela Pi (diferença máxima de 1,1 × 10⁻¹⁴ ponto percentual; mesmo modelo, SHA `9f70282a…`);
+  - nenhuma captura calibrada e nenhum `nivel_cm`;
+  - inadequadas por nitidez em P1, P4b e no pote, por saturação em P3 e P4a, nenhuma em P2;
+  - eventos: configuração aplicada às 17:14:30 (30 s, 100 cm) e reinício do sincronizador às 18:14:34.
+- **Configuração salva hoje (`configuracoes/pi-campo-01`, revisão `76f72879…`):** intervalo de 30 s, limite de 100 cm, histerese de 10 cm, calibração desligada com os valores padrão. É o que a Pi aplica ao ser ligada.
+- **Figuras:** as camadas são desenhadas na cor da classe sobre fundo branco, porque o Fundo é preto e sumiria num fundo preto. As porcentagens vêm de `segmentation_media.layers`.
+- **Testes:** o código da análise não altera o sistema. As conferências foram:
+  - mesmos ids no índice e nas análises;
+  - 101 originais baixados e reprocessados;
+  - reprocessamento igual ao gravado pela Pi;
+  - valores do resumo conferidos com o `numeros_2411.json` e o CSV.
+- **Como reverter:** apagar `analise_campo/teste_rio_2411/` e `runtime/campo_2411/` e voltar `analise_campo/leitor.py` à versão anterior.

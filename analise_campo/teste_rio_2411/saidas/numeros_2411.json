@@ -1,0 +1,245 @@
+{
+ "janelas": [
+  {
+   "janela": "P1",
+   "descricao": "posição 1",
+   "inicio": "17:14:14",
+   "fim": "17:27:44",
+   "capturas": 27,
+   "intervalo_mediano_s": 30.0,
+   "agua_min": 69.5,
+   "agua_mediana": 69.9,
+   "agua_max": 83.0,
+   "inadequadas": 24,
+   "motivos": {
+    "desfocada ou sem textura": 24
+   },
+   "inferencia_mediana_ms": 5267,
+   "latencia_mediana_s": 15.0,
+   "brilho_mediano": 102.5,
+   "saturacao_mediana_pct": 0.04,
+   "captura_mediana": {
+    "id": "8deed3eee84243ddb41210cb63639c43",
+    "hora": "17:26:14",
+    "camadas": {
+     "Fundo": 22.629,
+     "Vegetação": 0.0,
+     "Margem": 7.518,
+     "Água": 69.853
+    }
+   }
+  },
+  {
+   "janela": "P2",
+   "descricao": "posição 2",
+   "inicio": "17:31:14",
+   "fim": "17:45:14",
+   "capturas": 28,
+   "intervalo_mediano_s": 30.0,
+   "agua_min": 51.8,
+   "agua_mediana": 57.2,
+   "agua_max": 60.8,
+   "inadequadas": 0,
+   "motivos": {},
+   "inferencia_mediana_ms": 5071,
+   "latencia_mediana_s": 14.9,
+   "brilho_mediano": 100.3,
+   "saturacao_mediana_pct": 2.6,
+   "captura_mediana": {
+    "id": "5d63a458cbbd4caab8905e2843d8502b",
+    "hora": "17:33:14",
+    "camadas": {
+     "Fundo": 19.548,
+     "Vegetação": 1.242,
+     "Margem": 22.099,
+     "Água": 57.111
+    }
+   }
+  },
+  {
+   "janela": "P3",
+   "descricao": "posição 3",
+   "inicio": "17:46:44",
+   "fim": "17:58:44",
+   "capturas": 24,
+   "intervalo_mediano_s": 30.0,
+   "agua_min": 29.5,
+   "agua_mediana": 30.3,
+   "agua_max": 31.1,
+   "inadequadas": 24,
+   "motivos": {
+    "saturada": 24
+   },
+   "inferencia_mediana_ms": 5047,
+   "latencia_mediana_s": 15.2,
+   "brilho_mediano": 139.7,
+   "saturacao_mediana_pct": 15.94,
+   "captura_mediana": {
+    "id": "a9f8d2f9441f4ba49fe7c016e581f310",
+    "hora": "17:56:44",
+    "camadas": {
+     "Fundo": 47.83,
+     "Vegetação": 1.054,
+     "Margem": 20.795,
+     "Água": 30.321
+    }
+   }
+  },
+  {
+   "janela": "P4a",
+   "descricao": "posição 4, câmera à direita",
+   "inicio": "17:59:44",
+   "fim": "18:04:45",
+   "capturas": 10,
+   "intervalo_mediano_s": 30.0,
+   "agua_min": 38.4,
+   "agua_mediana": 38.9,
+   "agua_max": 39.7,
+   "inadequadas": 10,
+   "motivos": {
+    "saturada": 10
+   },
+   "inferencia_mediana_ms": 5320,
+   "latencia_mediana_s": 17.3,
+   "brilho_mediano": 123.2,
+   "saturacao_mediana_pct": 13.93,
+   "captura_mediana": {
+    "id": "e33983b3ffa74bdeb63de5586013b39d",
+    "hora": "18:01:14",
+    "camadas": {
+     "Fundo": 44.638,
+     "Vegetação": 0.0,
+     "Margem": 16.58,
+     "Água": 38.782
+    }
+   }
+  },
+  {
+   "janela": "P4b",
+   "descricao": "posição 4, câmera à esquerda",
+   "inicio": "18:12:45",
+   "fim": "18:15:45",
+   "capturas": 6,
+   "intervalo_mediano_s": 30.0,
+   "agua_min": 72.3,
+   "agua_mediana": 73.2,
+   "agua_max": 74.4,
+   "inadequadas": 6,
+   "motivos": {
+    "desfocada ou sem textura": 5,
+    "saturada": 1
+   },
+   "inferencia_mediana_ms": 5214,
+   "latencia_mediana_s": 13.9,
+   "brilho_mediano": 84.4,
+   "saturacao_mediana_pct": 0.67,
+   "captura_mediana": {
+    "id": "5c3df4141b7d408ea52604082579dda1",
+    "hora": "18:12:45",
+    "camadas": {
+     "Fundo": 10.458,
+     "Vegetação": 0.0,
+     "Margem": 16.431,
+     "Água": 73.111
+    }
+   }
+  },
+  {
+   "janela": "Pote",
+   "descricao": "pote com régua ao fundo",
+   "inicio": "18:20:05",
+   "fim": "18:23:05",
+   "capturas": 6,
+   "intervalo_mediano_s": 30.0,
+   "agua_min": 76.9,
+   "agua_mediana": 88.9,
+   "agua_max": 97.5,
+   "inadequadas": 6,
+   "motivos": {
+    "desfocada ou sem textura": 6
+   },
+   "inferencia_mediana_ms": 4990,
+   "latencia_mediana_s": 16.0,
+   "brilho_mediano": 124.2,
+   "saturacao_mediana_pct": 0.0,
+   "captura_mediana": {
+    "id": "7bfac09159fe40d6be6ec60f83e11175",
+    "hora": "18:20:05",
+    "camadas": {
+     "Fundo": 4.614,
+     "Vegetação": 0.0,
+     "Margem": 7.898,
+     "Água": 87.488
+    }
+   }
+  }
+ ],
+ "total_nas_janelas": 101,
+ "fora_das_janelas": 36,
+ "analises_no_dia": 137,
+ "primeira": "17:04:15",
+ "ultima": "18:23:35",
+ "diferenca_max_pp": 1.1102230246251565e-14,
+ "mesmo_modelo": true,
+ "horario_confiavel": {
+  "true": 101
+ },
+ "calibrated": {
+  "false": 101
+ },
+ "nivel_cm_presente": false,
+ "pote": {
+  "id": "7bfac09159fe40d6be6ec60f83e11175",
+  "hora": "18:20:05",
+  "camadas": {
+   "Fundo": 4.614,
+   "Vegetação": 0.0,
+   "Margem": 7.898,
+   "Água": 87.488
+  }
+ },
+ "configuracao": {
+  "interval_seconds": 30.0,
+  "critical_level_cm": 100.0,
+  "hysteresis_cm": 10.0,
+  "calibration": {
+   "enabled": false,
+   "min_confidence": 0.55,
+   "pixels_per_cm": 2.5,
+   "reference_level_cm": 0.0,
+   "reference_y": 220.0,
+   "roi": [
+    64,
+    16,
+    192,
+    240
+   ]
+  },
+  "revision": "76f72879bc9d4a6082aef3a608a83b27"
+ },
+ "eventos": {
+  "config_aplicada-1795551270238": {
+   "detalhes": {
+    "critical_level_cm": 100.0,
+    "interval_seconds": 30.0,
+    "revisao": "76f72879bc9d4a6082aef3a608a83b27"
+   },
+   "id": "config_aplicada-1795551270238",
+   "mensagem": "Configuração da nuvem aplicada",
+   "origem": "pi",
+   "recebido_em_ms": 1795551271351,
+   "severidade": "info",
+   "timestamp_ms": 1795551270238,
+   "tipo": "config_aplicada"
+  },
+  "reinicio_sincronizador-1795554874553": {
+   "id": "reinicio_sincronizador-1795554874553",
+   "mensagem": "Sincronizador iniciado no modo cloud_run",
+   "origem": "pi",
+   "recebido_em_ms": 1795555163743,
+   "severidade": "info",
+   "timestamp_ms": 1795554874553,
+   "tipo": "reinicio_sincronizador"
+  }
+ }
+}
