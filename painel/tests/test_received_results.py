@@ -29,6 +29,5 @@ class ReceivedResultsTests(unittest.TestCase):
             self.assertFalse(any('cm' in m.value for m in app.metric))
             app.sidebar.radio[0].set_value('Análise IA').run()
             self.assertFalse(app.exception)
-            selector = next(s for s in app.selectbox if s.label == 'Imagem para processar')
-            self.assertEqual(selector.value, 'predicao_1.png')
-            self.assertEqual(len(selector.options), 6)
+            # Só imagens enviadas por upload: as montagens de teste não aparecem na Análise IA.
+            self.assertFalse(any(s.label == 'Imagem para processar' for s in app.selectbox))

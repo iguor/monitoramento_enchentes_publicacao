@@ -10,6 +10,9 @@ import tempfile
 import uuid
 
 ROOT = Path(__file__).resolve().parents[2]
+# Mesmo modelo da Pi em campo (chave `model` do config da Raspberry). Sem isto, ia/inference.py
+# cai no modelo antigo e a Análise IA não bate com a Galeria. IARAH_MODEL definido no ambiente prevalece.
+MODELO_PAINEL = ROOT/'ia/unet_iarah_resnet_final.tflite'
 sys.path.insert(0, str(ROOT))
 from raspberry.storage import Storage
 from raspberry.sync import synchronize
@@ -27,9 +30,11 @@ def analyze(content, calibration):
         (folder/'input').write_bytes(content)
         (folder/'calibration.json').write_text(json.dumps(calibration), encoding='utf-8')
         flags = {'creationflags': subprocess.CREATE_NO_WINDOW} if os.name == 'nt' else {}
+        env = dict(os.environ)
+        env.setdefault('IARAH_MODEL', str(MODELO_PAINEL))
         result = subprocess.run([python, str(ROOT/'ia/analyze.py'), '--image', str(folder/'input'),
                                  '--calibration', str(folder/'calibration.json'), '--output', str(folder/'result.json')],
-                                capture_output=True, timeout=180, **flags)
+                                capture_output=True, timeout=180, env=env, **flags)
         if result.returncode:
             raise ValueError('Não foi possível executar a IA. Confira o ambiente em ia/.venv e docs/INTEGRACAO_IA.md. ' + result.stderr.decode('utf-8', errors='replace')[-700:])
         output = json.loads((folder/'result.json').read_text(encoding='utf-8'))

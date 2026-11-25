@@ -96,3 +96,62 @@ class VisionTests(unittest.TestCase):
             self.assertFalse(app.exception)
             self.assertTrue(any('Calibração ausente' in w.value for w in app.warning))
             self.assertFalse(any(m.label == 'Nível estimado' for m in app.metric))
+
+    def _ambiente_da_ia(self, ambiente):
+        visto = {}
+        def executar(cmd, **kw):
+            visto.update(kw['env'])
+            Path(cmd[cmd.index('--output')+1]).write_text('{}', encoding='utf-8')
+            return vision.subprocess.CompletedProcess(cmd, 0, b'', b'')
+        with patch.dict(os.environ, ambiente, clear=False):
+            if 'IARAH_MODEL' not in ambiente:
+                os.environ.pop('IARAH_MODEL', None)
+            with patch('services.vision.subprocess.run', side_effect=executar):
+                vision.analyze(b'imagem', dict(DEFAULT))
+        return visto
+
+    def test_analise_ia_usa_o_modelo_final_da_pi(self):
+        modelo = Path(self._ambiente_da_ia({})['IARAH_MODEL'])
+        self.assertEqual(modelo.name, 'unet_iarah_resnet_final.tflite')
+        self.assertTrue(modelo.is_file())
+        self.assertTrue(modelo.with_suffix('.json').is_file())
+
+    def test_iarah_model_do_ambiente_prevalece(self):
+        self.assertEqual(self._ambiente_da_ia({'IARAH_MODEL': 'outro.tflite'})['IARAH_MODEL'], 'outro.tflite')
+
+    def test_quatro_camadas_e_zip_das_mascaras(self):
+        import zipfile
+        from io import BytesIO
+        from PIL import Image
+        import numpy as np
+        from segmentation_media import COLORS
+        from ui.vision import mascaras_zip
+        mask = np.zeros((256, 256, 3), dtype=np.uint8)
+        for index, color in enumerate(COLORS):
+            mask[index*64:(index+1)*64] = color
+        buffer = BytesIO()
+        Image.fromarray(mask).save(buffer, format='PNG')
+        result = self.result()
+        result.update(mask_base64=base64.b64encode(buffer.getvalue()).decode(), source_name='captura 18-11.jpg')
+        nome, conteudo = mascaras_zip(result)
+        self.assertEqual(nome, 'captura_18-11_mascaras.zip')
+        with zipfile.ZipFile(BytesIO(conteudo)) as pacote:
+            self.assertEqual(sorted(pacote.namelist()), sorted(
+                ['captura_18-11_mascara_todas_as_classes.png'] +
+                [f'captura_18-11_mascara_{c}.png' for c in ('fundo', 'vegetacao', 'margem', 'agua')]))
+            agua = np.asarray(Image.open(BytesIO(pacote.read('captura_18-11_mascara_agua.png'))).convert('RGB'))
+            self.assertTrue((agua[192:] == COLORS[3]).all())
+            self.assertTrue((agua[:192] == 0).all())
+        with patch.dict(os.environ, {'MONITORAMENTO_API_URL': ''}):
+            app = AppTest.from_file(str(ROOT/'app.py'), default_timeout=30).run()
+            app.text_input[0].set_value('adm@demo.com')
+            app.text_input[1].set_value('Adm@12345')
+            app.button[0].click().run()
+            app.sidebar.radio[0].set_value('Análise IA').run()
+            self.assertFalse(any(s.label == 'Imagem para processar' for s in app.selectbox))
+            app.session_state['ia_result'] = result
+            app.run()
+            self.assertFalse(app.exception)
+            camadas = {m.label: m.value for m in app.metric if m.label in ('Fundo', 'Vegetação', 'Margem', 'Água')}
+            self.assertEqual(camadas, {'Fundo': '25.0%', 'Vegetação': '25.0%', 'Margem': '25.0%', 'Água': '25.0%'})
+            self.assertTrue(any(b.proto.label.startswith('Baixar máscaras') for b in app.get('download_button')))

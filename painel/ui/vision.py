@@ -1,11 +1,32 @@
 """Bancada de análise e calibração para administradores."""
 import base64
+from io import BytesIO
 import json
+from pathlib import Path
+import re
 import subprocess
 import sqlite3
+import zipfile
 import streamlit as st
 from services import vision
 from ia.calibration import DEFAULT, validate
+from segmentation_media import layers
+
+ARQUIVOS_CAMADAS = ('fundo', 'vegetacao', 'margem', 'agua')
+
+
+def mascaras_zip(result):
+    """ZIP com a máscara de todas as classes e uma máscara por camada, no plano 256 × 256."""
+    mask = base64.b64decode(result['mask_base64'])
+    base = re.sub(r'[^0-9A-Za-z_-]+', '_', Path(result.get('source_name') or 'imagem').stem).strip('_') or 'imagem'
+    stream = BytesIO()
+    with zipfile.ZipFile(stream, 'w', zipfile.ZIP_DEFLATED) as pacote:
+        pacote.writestr(f'{base}_mascara_todas_as_classes.png', mask)
+        for arquivo, (_, camada, _) in zip(ARQUIVOS_CAMADAS, layers(mask)):
+            imagem = BytesIO()
+            camada.save(imagem, format='PNG')
+            pacote.writestr(f'{base}_mascara_{arquivo}.png', imagem.getvalue())
+    return f'{base}_mascaras.zip', stream.getvalue()
 
 
 def calibration_inputs(settings, key):
@@ -38,15 +59,8 @@ def render(client, backend, token):
             if cached.get('endpoint') == client.endpoint and cached.get('device_id') == client.device:
                 settings = cached
             st.warning('Configuração do coletor indisponível. A segmentação continua disponível; o nível físico depende de calibração.')
-    from services import test_results
-    choices = ['Enviar nova imagem'] + [p.name for p in test_results.samples()]
-    selected = st.selectbox('Imagem para processar', choices, index=1 if len(choices)>1 else 0)
-    sample = next((p for p in test_results.samples() if p.name == selected), None)
-    if sample:
-        st.image(test_results.parts(sample)[0], caption='Entrada extraída da montagem de teste recebida', width=350)
-        st.caption('A imagem disponível é a reprodução incluída no relatório de teste; o arquivo original do dataset não foi recebido.')
     with st.form('ia_analysis'):
-        file = st.file_uploader('Imagem original (PNG ou JPEG, até 20 MB)', type=['png', 'jpg', 'jpeg']) if sample is None else None
+        file = st.file_uploader('Imagem original (PNG ou JPEG, até 20 MB)', type=['png', 'jpg', 'jpeg'])
         calibration = calibration_inputs(settings, 'ia_')
         process = st.form_submit_button('Processar imagem', type='primary')
     if process:
@@ -54,25 +68,31 @@ def render(client, backend, token):
         try:
             backend._admin(token)
             validate(calibration)
-            if sample:
-                content = test_results.input_bytes(sample)
-            else:
-                if file is None:
-                    raise ValueError('Selecione uma imagem.')
-                if file.size > 20 * 1024 * 1024:   # 20 MB na convenção do Windows
-                    raise ValueError('Imagem maior que 20 MB.')
-                content = file.getvalue()
+            if file is None:
+                raise ValueError('Selecione uma imagem.')
+            if file.size > 20 * 1024 * 1024:   # 20 MB na convenção do Windows
+                raise ValueError('Imagem maior que 20 MB.')
+            content = file.getvalue()
             with st.spinner('Executando o modelo IARAH…'):
                 st.session_state['ia_result'] = vision.analyze(content, calibration)
-                st.session_state['ia_result']['source_name'] = sample.name if sample else file.name
+                st.session_state['ia_result']['source_name'] = file.name
         except (ValueError, OSError, subprocess.TimeoutExpired) as exc:
             st.error(str(exc))
     result = st.session_state.get('ia_result')
     if result:
-        for column, name, label in zip(st.columns(3), ['image_base64', 'mask_base64', 'overlay_base64'], ['Imagem', 'Segmentação', 'Análise — 256 × 256']):
+        for column, name, label in zip(st.columns(3), ['image_base64', 'mask_base64', 'overlay_base64'], ['Imagem', 'Todas as classes', 'Sobreposição da IA']):
             with column:
                 st.image(base64.b64decode(result[name]), caption=label, width='stretch')
-        st.caption('Azul: água · verde: vegetação · marrom: margem · escuro: fundo. Imagens de arquivo recebem horário de processamento, não de captura.')
+        st.subheader('Máscara de cada camada detectada')
+        try:
+            for column, (name, layer, percentage) in zip(st.columns(4), layers(base64.b64decode(result['mask_base64']))):
+                with column:
+                    st.image(layer, caption=name, width='stretch')
+                    st.metric(name, f'{percentage:.1f}%')
+        except (OSError, ValueError):
+            st.warning('Máscara inválida ou indisponível.')
+        st.caption('Classes no plano de análise de 256 × 256 pixels. Azul: água · verde: vegetação · marrom: margem · preto: fundo. '
+                   'Modelo: ' + str(result['analysis'].get('model_name') or 'não informado') + '. Imagens de arquivo recebem horário de processamento, não de captura.')
         details = result['analysis']
         a, b = st.columns(2)
         a.metric('Inferência', f"{details['inference_ms']:.0f} ms")
@@ -103,7 +123,11 @@ def render(client, backend, token):
             except (OSError,ValueError,sqlite3.Error) as exc:
                 st.error(str(exc))
         st.download_button('Baixar relatório da análise' , json.dumps(details, ensure_ascii=False, indent=2), 'analise_iarah.json', 'application/json')
-        st.download_button('Baixar máscara', base64.b64decode(result['mask_base64']), 'mascara.png', 'image/png')
+        try:
+            nome_zip, pacote = mascaras_zip(result)
+            st.download_button('Baixar máscaras (todas as classes e por camada)', pacote, nome_zip, 'application/zip')
+        except (OSError, ValueError):
+            st.warning('Máscara inválida; download indisponível.')
     if client and st.button('Enviar pendências da IA deste computador'):
         try:
             backend._admin(token)
