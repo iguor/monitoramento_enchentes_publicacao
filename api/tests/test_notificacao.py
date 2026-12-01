@@ -1,4 +1,5 @@
 """Alertas por e-mail com SMTP falso: fila de saída, registro TC1, reenvio, anti-spam, normalização e teste do painel."""
+import json
 import logging
 import smtplib
 
@@ -154,6 +155,14 @@ def test_tres_falhas_marcam_falhou(montagem, rtdb, relogio):
     assert rtdb.data['alertas']['pi-001']['m1']['notificacao_status'] == 'falhou'
     assert SMTPFalso.falhar_conexao[0] == 7
     assert not rtdb.data.get('notificacoes_fila', {}).get('pi-001')
+    # Item 8: um único evento email_falhou, sem endereços de e-mail.
+    eventos = [e for e in rtdb.data['eventos']['pi-001'].values() if e['tipo'] == 'email_falhou']
+    assert len(eventos) == 1
+    evento = eventos[0]
+    assert (evento['severidade'], evento['origem']) == ('erro', 'api')
+    assert evento['detalhes'] == dict(id_alerta='m1', tipo='alerta', status='falhou', tentativas=3, falharam=2,
+                                      receberam=0, erro='OSError')
+    assert '@' not in json.dumps(evento)
 
 
 def test_destinatario_recusado_fica_parcial(montagem, rtdb, relogio):
@@ -168,6 +177,20 @@ def test_destinatario_recusado_fica_parcial(montagem, rtdb, relogio):
     assert [m['To'] for m in SMTPFalso.enviados] == ['defesa.civil@example.com']   # o que já foi não repete
     falhou = [r for r in rtdb.data['notificacoes']['pi-001'].values() if r['status_envio'] == 'falhou']
     assert falhou[0]['erro_mensagem'] == 'SMTPRecipientsRefused' and falhou[0]['tentativas'] == 3
+    evento = next(e for e in rtdb.data['eventos']['pi-001'].values() if e['tipo'] == 'email_falhou')
+    assert (evento['detalhes']['status'], evento['detalhes']['falharam'], evento['detalhes']['receberam']) == ('parcial', 1, 1)
+    assert '@' not in json.dumps(evento)
+
+
+def test_entrega_na_segunda_tentativa_nao_gera_email_falhou(montagem, rtdb, relogio):
+    cliente, _ = montagem
+    relogio.t = BASE/1000
+    SMTPFalso.falhar_conexao[0] = 1
+    medir(cliente, 'm1', 55, BASE)
+    relogio.t += 61
+    heartbeat(cliente)
+    assert rtdb.data['alertas']['pi-001']['m1']['notificacao_status'] == 'enviada'
+    assert not [e for e in (rtdb.data.get('eventos', {}).get('pi-001') or {}).values() if e['tipo'] == 'email_falhou']
 
 
 def test_queda_entre_gravar_o_alerta_e_enviar_retoma_no_heartbeat(montagem, rtdb, relogio, monkeypatch):

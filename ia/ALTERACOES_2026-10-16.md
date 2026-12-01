@@ -594,3 +594,17 @@ Pedido do Igor em 01/12/2026. B1 pela opção 2 (a API grava a máscara que já 
   - Deploy: `test_mascaras_historico.py` (novo, 3).
   - `deploy\verificar.py`: 308 testes, 305 executados e 3 pulados, mais 79 da API: 387, todos passando.
 - **Como reverter:** `git revert` do commit, novo deploy da API pela revisão anterior (`gcloud run services update-traffic`) e o pacote anterior na Pi. Os objetos em `mascaras/` e os campos `mascara_*` podem ficar; o painel antigo os ignora.
+
+## Alerta por e-mail: evento email_falhou (item 8, 01/12/2026)
+
+Decisão do Igor em 01/12/2026, depois da proposta em `docs/PROPOSTAS_RETENCAO_E_ALERTAS.md`. Vai no mesmo deploy da API do Bloco B. As demais regras não mudaram: 1 alerta a cada 15 min, aviso de normalizado, teste a cada 1 min e 3 tentativas.
+
+- **Antes:** esgotadas as 3 tentativas (na hora, +60 s e +5 min), o alerta ficava `falhou` ou `parcial` e o registro `notificacoes/{d}` mostrava o erro, mas nada aparecia em Logs → Eventos do sistema.
+- **Depois** (`api/notificacao.processar_chave`): no mesmo update que conclui a entrada, a API grava `eventos/{d}/api-email_falhou-{tipo}-{id do alerta}`.
+  - Campos: `tipo: email_falhou`, `severidade: erro`, `origem: api`.
+  - Detalhes: id do alerta, tipo (alerta, normalizado ou teste), status final, tentativas, quantos falharam, quantos receberam e o tipo do erro (ex.: `OSError`, `SMTPRecipientsRefused`).
+  - Sem endereços de e-mail.
+  - Uma entrega na 2ª ou na 3ª tentativa não gera o evento.
+- **Fica como proposta:** o e-mail de resumo dos alertas suprimidos pelo limite de 15 min.
+- **Testes** (`api/tests/test_notificacao.py`): 3 falhas de conexão geram um único evento `falhou`, sem "@"; destinatário recusado gera evento `parcial` com 1 falha e 1 entrega; entrega na 2ª tentativa sem evento. API: 80 testes.
+- **Como reverter:** `git revert` do commit e novo deploy da API.

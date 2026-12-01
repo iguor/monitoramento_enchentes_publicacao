@@ -271,7 +271,17 @@ class NotificadorEmail:
         if not falhas:
             return concluir('enviada', notificacao_latencia_ms=latencia)
         if tentativas >= TENTATIVAS:
-            return concluir('parcial' if enviados else 'falhou', notificacao_erro=sorted(set(falhas.values()))[0])
+            # Item 8 (01/12/2026): esgotadas as tentativas, um evento em Logs > Eventos do sistema, no mesmo update.
+            # Sem endereços de e-mail: só quantos falharam, quantos receberam e o tipo do erro.
+            status = 'parcial' if enviados else 'falhou'
+            erro = sorted(set(falhas.values()))[0]
+            ident = f'api-email_falhou-{chave}'
+            gravacoes[f'eventos/{dispositivo}/{ident}'] = dict(
+                id=ident, timestamp_ms=enviado_ms, tipo='email_falhou', severidade='erro', origem='api',
+                mensagem=f'E-mail de {tipo} não entregue a {len(falhas)} destinatário(s) depois de {tentativas} tentativas',
+                detalhes=dict(id_alerta=id_alerta, tipo=tipo, status=status, tentativas=tentativas,
+                              falharam=len(falhas), receberam=len(enviados), erro=erro))
+            return concluir(status, notificacao_erro=erro)
         espera = ESPERAS_S[min(tentativas, len(ESPERAS_S)) - 1]
         gravacoes[caminho] = dict(entrada, tentativas=tentativas, enviados=enviados, reservado_ate=0,
                                   proxima_ms=enviado_ms + espera*1000)
