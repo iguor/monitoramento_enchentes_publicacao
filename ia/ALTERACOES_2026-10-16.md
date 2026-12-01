@@ -497,3 +497,48 @@ Pedido do Igor em 24/11, para os slides de 25/11. Só leitura, autorizada pelo I
   - reprocessamento igual ao gravado pela Pi;
   - valores do resumo conferidos com o `numeros_2411.json` e o CSV.
 - **Como reverter:** apagar `analise_campo/teste_rio_2411/` e `runtime/campo_2411/` e voltar `analise_campo/leitor.py` à versão anterior.
+## Painel, Bloco A depois da banca: períodos maiores que 7 dias (item 4) e calibração da Análise IA (item 20) (01/12/2026)
+
+Pedido do Igor em 01/12/2026, plano aprovado antes do código. Só painel: nada muda na Pi, na API, nos nós do RTDB nem no bucket. Nenhuma leitura do Firebase real.
+
+- **Item 4, antes:** três travas de 7 dias. `MAX_PERIODO` em `painel/ui/periodo.py` recusava o Personalizado e a Galeria acima de 7 dias; os períodos relativos iam até 7 dias; `HistoryStore.MAX_AGE_MS` cortava o cache. A tabela do Dashboard mostrava o período inteiro (análises) ou só as 10 últimas (medições).
+- **Item 4, depois:**
+  - Qualquer período desde a primeira captura. A data mínima continua vindo de `capture_bounds` (primeira chave de `galeria_tempos` por valor, ~50 B), sem baixar o histórico.
+  - Novos relativos: "Últimos 14 dias", "Últimos 30 dias" e "Desde a primeira captura".
+  - Acima de 7 dias o período é "longo": a tela mostra a estimativa de download e só consulta em "Aplicar" (no Personalizado, o "Aplicar" do formulário). Depois disso, os redesenhos de 10 s não leem nada e não há recarga automática. "Desde a primeira captura" usa `capture_bounds`.
+  - Até 7 dias, nada muda: cache compartilhado, leitura incremental de 60 s e recarga de 1 h, ou proporcional em 3 e 7 dias.
+- **Leitura dos períodos longos** (`painel/services/cache.DayStore`, `FirebaseClient._history`): fatias de um dia de Brasília, com `orderByChild('timestamp_ms').startAt.endAt` por dia, nunca o nó inteiro.
+  - Um dia que terminou há mais de 10 min fica num LRU do servidor (`DIAS`: 120 fatias e 40 MB em JSON).
+  - As análises são guardadas só com os campos usados pelo Dashboard e pelo CSV (`CAMPOS_ANALISE`; `quality` reduzido a `imagem_inadequada` e `motivo`).
+  - Repetir a consulta relê só o dia corrente.
+  - `HistoryStore.MAX_AGE_MS` continua em 7 dias, mas só como janela do cache que se atualiza sozinho; não limita mais o que se vê.
+- **Dashboard:** gráfico com cada captura até 3 dias, média por hora de 3 a 31 dias e média por dia acima disso (`painel/services/agregacao.py`, com legenda); tabela paginada de 50 linhas (`components.tabela_paginada`); CSV com o período inteiro, montado da memória.
+- **Logs:** período longo tratado como intervalo fechado (lido uma vez por sessão); tabelas paginadas; aviso quando uma aba atinge o `LOG_MAX` de 2.000 registros.
+- **Galeria:** só saiu a trava. Ela já paginava por cursor e contava por `galeria_tempos`.
+- **Consumo estimado por consulta, sem cache** (720 análises por dia de ~1,4 KB; cota sem custo do RTDB de ~360 MB/dia):
+
+  | Período | Análises | % da cota diária | Contagem da Galeria (~50 B por captura) |
+  |---|---|---|---|
+  | 7 dias | ~6,9 MB | 1,9% | ~0,25 MB |
+  | 14 dias | ~13,8 MB | 3,8% | ~0,5 MB |
+  | 30 dias | ~29,5 MB | 8,2% | ~1,0 MB |
+
+  - Com medições calibradas, o Dashboard lê também `medicoes`, até o dobro.
+  - Repetir uma consulta custa só o dia corrente (~1 MB).
+  - A tela mostra a estimativa antes do "Aplicar".
+  - Storage: nenhum acesso.
+- **Item 20, antes:** os campos de calibração da Análise IA vinham de `configuracoes/{d}/calibration` ou do `DEFAULT` de `ia/calibration.py`, sem dizer a origem. No `pi-campo-01` a calibração salva é o padrão desligado, que parecia calibração real.
+- **Item 20, depois** (`painel/ui/vision.origem_calibracao`):
+  - aviso visível acima dos campos com a origem: (a) calibração salva e confirmada do dispositivo, com a revisão; (b) salva, diferente do padrão e não confirmada; (c) sem calibração do local ou igual ao padrão, "valores padrão de teste";
+  - texto fixo: os valores valem só para aquela imagem e não mudam a Raspberry (para mudar, Configuração);
+  - campos num expander "Calibração usada nesta análise (teste)", fechado no caso (c);
+  - o cálculo (`services/vision.analyze`, `ia/calibration.validate`) não mudou e a página não grava configuração.
+- **Item 7:** sem mudança; roteiro de teste no celular entregue ao Igor.
+- **Testes:**
+  - `painel/tests/test_periodo_longo.py` (novo, 13): dias de Brasília em UTC; fatias com dias fechados em cache e só o dia aberto relido; dia encerrado há menos de 10 min fora do cache; enxugamento e limite do LRU; cliente com fatias só acima de 7 dias; regra e médias por hora e por dia; paginação; Dashboard de 30 dias sem consulta antes de "Aplicar", sem nova consulta nos redesenhos, média por hora e tabela de 50 linhas; "Desde a primeira captura"; 24 h ainda automático; Logs de 14 dias sem releitura depois do TTL; aviso de limite.
+  - `test_periodo.py`: 7 dias e 1 min, 14 e 30 dias aceitos e "longos"; estimativa; `mover_fim` sem limite.
+  - `test_gallery.py`: 8 dias aceito e contado.
+  - `test_vision.py`: origens (a), (b) e (c) e o aviso na tela.
+  - `deploy\verificar.py`: 300 testes, 297 executados e 3 pulados, mais 73 da API (`.venv-api`): 373, todos passando. No worktree a suíte roda com `FIREBASE_CONFIG_FILE` apontando para o `runtime/firebase-config.json` do checkout principal, porque `runtime/` não é versionado.
+- **Não conferido:** comportamento no navegador e no Streamlit Cloud (memória com 30 dias e tempo de ~31 consultas diárias na primeira leitura). Fica para a conferência no painel publicado.
+- **Como reverter:** `git revert` do commit. Nada muda no RTDB nem no bucket.

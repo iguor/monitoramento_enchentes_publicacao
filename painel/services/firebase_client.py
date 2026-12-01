@@ -17,6 +17,21 @@ TRAFFIC = {}  # bytes por categoria quando IARAH_MEDIR_TRAFEGO=1 (medição de c
 ORIGINAL_MAX = 1_000_000  # bytes de um original aceitos pelo painel
 
 
+LONGO_MS = 7 * 24 * 3600 * 1000   # igual a ui/periodo.LONGO_MS: acima disso, leitura em fatias diárias
+# Campos de analises usados por Dashboard (gráfico, tabela e CSV); o resto (capture, calibration...) não fica
+# na memória dos períodos longos.
+CAMPOS_ANALISE = ('id', 'timestamp', 'timestamp_ms', 'acquisition', 'source_name', 'water_fraction', 'inference_ms',
+                  'calibrated', 'reason', 'quality', 'model_name', 'model_sha256', 'recebido_em_ms', 'processing_site')
+
+
+def _enxugar_analise(registro):
+    saida = {k: registro[k] for k in CAMPOS_ANALISE if k in registro}
+    qualidade = registro.get('quality')
+    if isinstance(qualidade, dict):
+        saida['quality'] = {k: qualidade[k] for k in ('imagem_inadequada', 'motivo') if k in qualidade}
+    return saida
+
+
 class OriginalAusente(OSError):
     """A captura não tem original no Storage: sem imagem_url (anterior ao envio pela API ou marcado
     como ausente na Pi) ou objeto inexistente no bucket."""
@@ -69,6 +84,11 @@ class FirebaseClient:
                 q = q.end_at(end)
             return self._measured(q.get() or {}, node)
         try:
+            if until_ms is not None and until_ms - since_ms > LONGO_MS:
+                # Período longo (> 7 dias): fatias diárias; dias fechados ficam no cache do servidor (DIAS).
+                from services.cache import DIAS
+                enxugar = _enxugar_analise if node == 'analises' else None
+                return DIAS.fetch((self.backend.settings.project_id, node, self.device), query, since_ms, until_ms, enxugar)
             store = history(self.backend.settings.project_id, node, self.device)
             if until_ms is None:
                 return store.fetch(query, since_ms)

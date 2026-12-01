@@ -155,3 +155,46 @@ class VisionTests(unittest.TestCase):
             camadas = {m.label: m.value for m in app.metric if m.label in ('Fundo', 'Vegetação', 'Margem', 'Água')}
             self.assertEqual(camadas, {'Fundo': '25.0%', 'Vegetação': '25.0%', 'Margem': '25.0%', 'Água': '25.0%'})
             self.assertTrue(any(b.proto.label.startswith('Baixar máscaras') for b in app.get('download_button')))
+
+
+class OrigemCalibracaoTests(unittest.TestCase):
+    """Item 20: a tela diz de onde vêm os valores de calibração; o cálculo não muda."""
+    def test_calibracao_confirmada_do_dispositivo(self):
+        from ui.vision import origem_calibracao
+        salva = dict(DEFAULT, enabled=True, pixels_per_cm=3.1, reference_y=200.0)
+        valores, tipo, texto = origem_calibracao(dict(calibration=salva, revision='abcdef123456'), 'pi-campo-01')
+        self.assertEqual((valores, tipo), (salva, 'confirmada'))
+        self.assertIn('pi-campo-01', texto)
+        self.assertIn('abcdef12', texto)
+
+    def test_calibracao_salva_nao_confirmada(self):
+        from ui.vision import origem_calibracao
+        salva = dict(DEFAULT, enabled=False, roi=[100, 120, 180, 230])
+        valores, tipo, texto = origem_calibracao(dict(calibration=salva, revision='r1'), 'pi-campo-01')
+        self.assertEqual((valores, tipo), (salva, 'nao_confirmada'))
+        self.assertIn('não confirmada', texto)
+
+    def test_padrao_ou_ausente_sao_valores_de_teste(self):
+        from ui.vision import origem_calibracao
+        # Caso do pi-campo-01 hoje: calibração desligada com os valores padrão.
+        for settings, device in ((dict(calibration=dict(DEFAULT), revision='r1'), 'pi-campo-01'),
+                                 (dict(revision='r1'), 'pi-campo-01'),
+                                 (dict(calibration=dict(DEFAULT, roi=[1, 2])), 'pi-campo-01'),   # inválida
+                                 (dict(calibration=dict(DEFAULT, enabled=True, pixels_per_cm=9.0)), None)):
+            valores, tipo, texto = origem_calibracao(settings, device)
+            self.assertEqual((valores, tipo), (DEFAULT, 'teste'))
+            self.assertIn('valores padrão de teste', texto)
+
+    def test_tela_avisa_que_sao_valores_de_teste_e_nao_salva(self):
+        with patch.dict(os.environ, {'MONITORAMENTO_API_URL': ''}):
+            app = AppTest.from_file(str(ROOT/'app.py'), default_timeout=30).run()
+            app.text_input[0].set_value('adm@demo.com')
+            app.text_input[1].set_value('Adm@12345')
+            app.button[0].click().run()
+            app.sidebar.radio[0].set_value('Análise IA').run()
+            self.assertFalse(app.exception)
+            avisos = ' '.join(w.value for w in app.warning)
+            self.assertIn('valores padrão de teste', avisos)
+            self.assertIn('não mudam a Raspberry', avisos)
+            self.assertTrue(any(e.label == 'Calibração usada nesta análise (teste)' for e in app.expander))
+

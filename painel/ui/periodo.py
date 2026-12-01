@@ -1,5 +1,7 @@
 """Período com data e hora de início e fim (Brasília), compartilhado por Galeria, Dashboard e Logs.
 
+Sem limite de duração: o calendário vai da primeira captura (galeria_tempos) até hoje.
+
 Os campos ficam num st.form: o Firebase só é consultado ao clicar em "Aplicar" ou num atalho
 (Última hora, Hoje, Ontem), que preenche os campos e já aplica o período. As regras ficam em
 funções puras (validar, atalho, ler_hora, faixa_de_datas), testáveis sem Streamlit.
@@ -14,7 +16,13 @@ from zoneinfo import ZoneInfo
 import streamlit as st
 
 BRASILIA = ZoneInfo('America/Sao_Paulo')
-MAX_PERIODO = timedelta(days=7)
+# Sem limite de duração (item 4, 01/12/2026): qualquer período desde a primeira captura. Acima de LONGO o
+# período é "longo": lido uma vez em "Aplicar", sem recarga automática (ver painel/services/cache.DIAS).
+LONGO = timedelta(days=7)
+LONGO_MS = int(LONGO.total_seconds()*1000)
+ANALISE_KB = 1.4          # tamanho médio de um registro de analises (medido em 05/11/2026)
+CAPTURAS_DIA = 720        # 1 captura a cada 120 s
+COTA_DIA_MB = 360         # cota sem custo de download do RTDB (~10 GB/mês)
 ULTIMO_MS = 59_999  # a hora final inclui o minuto inteiro: HH:MM:59,999
 ATALHOS = ('Última hora', 'Hoje', 'Ontem')
 # Campo de hora: 'texto' (caixa HH:MM com validação). O st.time_input com passo de 1 min aceitou digitação
@@ -122,9 +130,19 @@ def validar(data_inicio, hora_inicio, data_fim, hora_fim, momento=None, fim_em_a
     # Valores digitados comparam minuto com minuto; um fim "até agora" compara com o momento atual.
     if (fim <= inicio) if fim_em_agora else (fim_minuto <= inicio):
         return None, 'O fim deve ser depois do início.', None
-    if (minuto_atual if ate_agora else fim_minuto) - inicio > MAX_PERIODO:
-        return None, 'O período passa de 7 dias. Escolha um intervalo de até 7 dias.', None
     return Intervalo(_ms(inicio), _ms(fim), ate_agora, _ms(momento)), None, aviso
+
+
+def longo(inicio_ms, fim_ms):
+    """Período acima de 7 dias: leitura só em "Aplicar", sem recarga automática."""
+    return fim_ms - inicio_ms > LONGO_MS
+
+
+def estimativa(inicio_ms, fim_ms, nos=1):
+    """(MB, % da cota diária) estimados para ler `nos` nós do tamanho de analises no período, sem cache."""
+    dias = max(0, fim_ms - inicio_ms) / 86_400_000
+    mb = dias * CAPTURAS_DIA * ANALISE_KB * nos / 1024
+    return mb, 100 * mb / COTA_DIA_MB
 
 
 def atalho(nome, momento=None, faixa=None):
@@ -158,8 +176,6 @@ def mover_fim(intervalo, momento=None):
     if not intervalo.ate_agora:
         return intervalo, None
     momento = momento or agora()
-    if momento.replace(second=0, microsecond=0) - datetime.fromtimestamp(intervalo.inicio_ms/1000, BRASILIA) > MAX_PERIODO:
-        return intervalo, 'O período passaria de 7 dias. Ajuste o início e aplique de novo.'
     return Intervalo(intervalo.inicio_ms, _ms(momento), True, _ms(momento)), None
 
 

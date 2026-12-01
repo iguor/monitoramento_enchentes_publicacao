@@ -1,4 +1,5 @@
 """Telas que apresentam somente registros recebidos do coletor."""
+from dataclasses import dataclass
 from io import BytesIO
 import pandas as pd
 from PIL import Image, UnidentifiedImageError
@@ -210,18 +211,75 @@ def power_label(beat):
     return 'Normal'
 
 
+# Até 7 dias: atualização automática (cache compartilhado com leitura incremental).
 PERIODS = {"Últimas 6 horas": 6, "Últimas 24 horas": 24, "Últimos 3 dias": 72, "Últimos 7 dias": 168}
+# Períodos longos: lidos uma vez, só em "Aplicar", sem atualização automática (item 4, 01/12/2026).
+LONG_PERIODS = {"Últimos 14 dias": 14, "Últimos 30 dias": 30, "Desde a primeira captura": None}
 CUSTOM = "Personalizado"
+DAY_MS = 24 * 3600 * 1000
+
+
+@dataclass(frozen=True)
+class Waiting:
+    """Período longo escolhido, ainda sem "Aplicar": nada é consultado."""
+    texto: str
+
+
+def long_estimate(page, start_ms, end_ms):
+    """Aviso de custo de um período longo (Dashboard: análises e, com calibração, medições)."""
+    from ui import periodo
+    if page == 'Logs':
+        st.caption('Período longo: alertas, acessos e eventos lidos uma vez, só em "Aplicar" (até 2.000 por aba), '
+                   'sem atualização automática.')
+        return
+    mb, pct = periodo.estimativa(start_ms, end_ms)
+    st.caption(f'Período longo: lido uma vez, só em "Aplicar", sem atualização automática. Estimativa sem cache: '
+               f'~{mb:.1f} MB de análises ({pct:.1f}% da cota diária sem custo do Firebase, ~{periodo.COTA_DIA_MB} MB); '
+               'com medições calibradas, até o dobro. Dias completos já consultados ficam no cache do servidor e não '
+               'são baixados de novo.')
+
+
+def long_relative(page, client, choice):
+    """"Últimos 14/30 dias" e "Desde a primeira captura": o intervalo é fixado no clique em "Aplicar"."""
+    from ui import periodo
+    key = 'periodo_longo_'+page
+    end = int(pd.Timestamp.now(tz='UTC').timestamp()*1000)
+    days = LONG_PERIODS[choice]
+    if days is None:
+        bounds = getattr(client, 'capture_bounds', None)
+        try:
+            limits = bounds() if callable(bounds) else None
+        except (ConnectionError, TimeoutError, OSError, ValueError):
+            limits = None
+        if not limits:
+            st.warning('Não foi possível obter a primeira captura agora. Use "Personalizado" ou tente de novo.')
+            return Waiting('Primeira captura indisponível.')
+        start = int(limits[0])
+    else:
+        start = end - days*DAY_MS
+    long_estimate(page, start, end)
+    if st.button('Aplicar', key=key+'_aplicar'):
+        st.session_state[key] = (choice, periodo.Intervalo(start, end, False, end))
+    applied = st.session_state.get(key)
+    if not applied or applied[0] != choice:
+        return Waiting(f'Período longo: clique em "Aplicar" para consultar ({choice.lower()}). Nada foi consultado ainda.')
+    return applied[1]
 
 
 def period_selection(page, client):
-    """Horas do período relativo, Intervalo do "Personalizado" ou None nas páginas sem período."""
+    """Horas do período relativo, Intervalo (Personalizado ou período longo aplicado), Waiting (período longo
+    sem "Aplicar") ou None nas páginas sem período."""
     if page == "Informações do Dispositivo" or (page == 'Home' and client.endpoint.startswith('firebase://')):
         return None
-    choice = st.selectbox('Período', [*PERIODS, CUSTOM], index=1, key='periodo_'+page)
+    choice = st.selectbox('Período', [*PERIODS, *LONG_PERIODS, CUSTOM], index=1, key='periodo_'+page)
     if choice == CUSTOM:
         from ui import periodo
-        return periodo.formulario('periodo_personalizado_'+page, faixa=periodo.limites(client, ate_hoje=page == 'Logs'))
+        interval = periodo.formulario('periodo_personalizado_'+page, faixa=periodo.limites(client, ate_hoje=page == 'Logs'))
+        if periodo.longo(interval.inicio_ms, interval.fim_ms):
+            long_estimate(page, interval.inicio_ms, interval.fim_ms)
+        return interval
+    if choice in LONG_PERIODS:
+        return long_relative(page, client, choice)
     return PERIODS[choice]
 
 
@@ -292,6 +350,9 @@ def live_data(page, client, backend, token, period=None):
 
 
 def render_data(page, client, backend, token, period=None):
+    if isinstance(period, Waiting):
+        st.info(period.texto)
+        return
     if isinstance(period, (int, float)) or period is None:
         st.caption("Atualização automática a cada 10 segundos enquanto esta página estiver aberta.")
     else:
@@ -324,7 +385,7 @@ def render_data(page, client, backend, token, period=None):
         analyses=raspberry_analyses
     if page == 'Home' and analyses:
         from ui.cloud_analyses import render as render_analyses
-        render_analyses(page,client,analyses,backend,token,'analises_ia'+suffix+'.csv')
+        render_analyses(page,client,analyses,backend,token,'analises_ia'+suffix+'.csv',periodo_ms=(start_ms,end_ms))
         return
     data['readings']=[row for row in data['readings'] if row.get('source')=='ia']
     st.caption(f"Fonte: {'Firebase' if client.endpoint.startswith('firebase://') else 'API'} · dispositivo {client.device} · registros identificados pela origem")
@@ -333,7 +394,7 @@ def render_data(page, client, backend, token, period=None):
     if not data["readings"]:
         if analyses:
             from ui.cloud_analyses import render as render_analyses
-            render_analyses(page,client,analyses,backend,token,'analises_ia'+suffix+'.csv')
+            render_analyses(page,client,analyses,backend,token,'analises_ia'+suffix+'.csv',periodo_ms=(start_ms,end_ms))
         else:
             st.info("Nenhuma captura neste período.")
         return
@@ -388,12 +449,15 @@ def render_data(page, client, backend, token, period=None):
         a.metric("Último nível recebido", f"{selected.iloc[-1].nivel_cm:.1f} cm")
         b.metric("Máximo no período", f"{selected.nivel_cm.max():.1f} cm")
         c.metric("Limite da última medição", f"{selected.iloc[-1].critical_level_cm:.1f} cm")
+        from services.agregacao import ROTULOS, agregar, regra
         chart = selected[["timestamp","nivel_cm","critical_level_cm"]].copy()
         chart.timestamp = chart.timestamp.dt.tz_convert("America/Sao_Paulo").dt.tz_localize(None)
-        st.line_chart(chart.set_index("timestamp").rename(columns={"nivel_cm":"Nível (cm)","critical_level_cm":"Limite (cm)"}))
-        st.caption("Horários de Brasília. O limite acompanha a configuração de cada registro recebido.")
+        mode = regra(start_ms, end_ms)
+        st.line_chart(agregar(chart.set_index("timestamp"), mode).rename(columns={"nivel_cm":"Nível (cm)","critical_level_cm":"Limite (cm)"}))
+        st.caption(f"Horários de Brasília. Gráfico: {ROTULOS[mode]}. O limite acompanha a configuração de cada registro recebido.")
         st.download_button("Exportar medições (CSV)", csv_bytes(with_latency(selected)), "medicoes" + suffix + ".csv", "text/csv")
-        table(selected.tail(10).iloc[::-1])
+        from ui.components import tabela_paginada
+        tabela_paginada(selected.iloc[::-1], 'dashboard_medicoes')
     elif page == "Informações do Dispositivo":
         st.metric("Dispositivo", client.device)
         st.write("Última medição recebida:", timestamp(last.timestamp))
