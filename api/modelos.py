@@ -159,6 +159,10 @@ class Heartbeat(Modelo):
     throttled: Optional[Annotated[int, Field(ge=0, le=0xFFFFFFFF)]] = None
     tensao_baixa_agora: Optional[bool] = None
     tensao_baixa_desde_boot: Optional[bool] = None
+    # Item 5: falhas da câmera acumuladas desde o início do coletor (não zeram no sucesso) e a última falha.
+    camera_failures_total: Optional[Annotated[int, Field(ge=0)]] = None
+    camera_ultima_falha: Optional[Horario] = None
+    camera_ultima_falha_erro: Annotated[str, Field(max_length=300)] = ''
 
 
 TIPOS_EVENTO = Literal[

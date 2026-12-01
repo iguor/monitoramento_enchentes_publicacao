@@ -542,3 +542,55 @@ Pedido do Igor em 01/12/2026, plano aprovado antes do código. Só painel: nada 
   - `deploy\verificar.py`: 300 testes, 297 executados e 3 pulados, mais 73 da API (`.venv-api`): 373, todos passando. No worktree a suíte roda com `FIREBASE_CONFIG_FILE` apontando para o `runtime/firebase-config.json` do checkout principal, porque `runtime/` não é versionado.
 - **Não conferido:** comportamento no navegador e no Streamlit Cloud (memória com 30 dias e tempo de ~31 consultas diárias na primeira leitura). Fica para a conferência no painel publicado.
 - **Como reverter:** `git revert` do commit. Nada muda no RTDB nem no bucket.
+
+## Bloco B depois da banca: máscaras no Storage (item 19) e falha da câmera como evento (item 5) (01/12/2026)
+
+Pedido do Igor em 01/12/2026. B1 pela opção 2 (a API grava a máscara que já recebe na prévia), com a mudança pedida: a falha da máscara não recusa a análise. Nada foi publicado, enviado à Pi ou gravado no Firebase; o deploy e o pacote ficam com o Igor (comandos no fim do bloco). O modelo, a inferência e o cálculo não mudaram.
+
+- **B1, antes:** a API guardava só as prévias das 4 últimas capturas (`PREVIEWS_KEPT = 4`) e apagava as outras; o histórico de máscaras sumia da nuvem. O painel só lia `originais/<dispositivo>/` do bucket.
+- **B1, depois, API** (`api/servicos.gravar_mascara`):
+  - em cada análise da câmera, a API grava o PNG de `previa.mask_base64` (todas as classes, 256 × 256, os mesmos bytes, sem recodificar) em `mascaras/{d}/{AAAA-MM-DD UTC}/{id}.png`, com `if_generation_match=0` (nunca sobrescreve);
+  - grava `mascara_url` e `mascara_sha256` em `analises/{d}/{id}`;
+  - sem bucket, não faz nada;
+  - se o upload falhar, a análise é gravada normalmente, sem `mascara_url`, com o evento `eventos/{d}/api-mascara_nao_gravada-{id}` (`tipo: mascara_nao_gravada`, `origem: api`, detalhes com o id, o objeto e o tipo do erro), e segue;
+  - um objeto que já existe (reenvio ou carga do histórico) vale como gravado;
+  - imagens de teste e envios do painel não geram máscara (não entram na Galeria);
+  - sem mudança na Pi nem rota nova.
+  - **Permissão:** a conta `iarah-api` tem `roles/storage.objectCreator` no bucket inteiro (B3, 05/11), o que cobre o prefixo `mascaras/`. O 412 do `if_generation_match` já funcionou sem `objectViewer` nos originais. Conferência só de leitura para o Igor: `gcloud storage buckets get-iam-policy`.
+- **B1, depois, painel:**
+  - `FirebaseClient._download_object` aceita `originais/<dispositivo>/` e `mascaras/<dispositivo>/` (`PREFIXOS_BUCKET`), sempre do próprio dispositivo, sem `..`; máscara até 200.000 bytes, o mesmo limite da prévia na API;
+  - `FirebaseClient.mascara(id, timestamp_ms)` usa o caminho calculado (`caminho_mascara`, mesma pasta UTC do original), sem leitura do RTDB, com cache `MASCARAS` (64 itens, 4 MB);
+  - Galeria → Detalhes: "Ver máscaras", baixadas só no clique (1 operação de leitura, ~1,2 KB), com a máscara de todas as classes, as 4 camadas e a % de cada uma (`segmentation_media.layers`) e "Baixar máscaras (ZIP)" com o mesmo conteúdo do ZIP da Análise IA (`ui/vision.mascaras_zip`);
+  - lote do ADM: caixa "Incluir máscaras", que põe `mascaras/<arquivo>.png` no ZIP, acrescenta ao manifesto as colunas `mascara_arquivo`, `mascara_caminho`, `mascara_status`, `mascara_bytes` e `mascara_sha256`, e avisa que as operações de download dobram;
+  - sem a caixa, o lote fica igual ao de antes;
+  - uma falha na máscara vira `erro` no manifesto, sem interromper a parte.
+- **B1, histórico e análises novas sem máscara:** `deploy/nuvem/mascaras_historico.py`, em etapas.
+  - `levantar` (`.venv`, só leitura): `galeria_tempos`, `analises` em fatias diárias e a listagem, com nome e tamanho, de `originais/` e `mascaras/`; gera `plano.json` e `relatorio.md`.
+  - `baixar` (`.venv`, só leitura): originais dos candidatos, reaproveitando os 101 de `runtime/campo_2411/originais`, com o SHA-256 conferido.
+  - `reprocessar` (`.venv-otimizar`, sem rede): modelo final; o PNG é codificado como a prévia da Pi e a % de água é comparada com a gravada (tolerância de 1e-9 e o mesmo SHA do modelo).
+  - `gravar`: simulação sem `--executar`. Com `--executar`, grava só o que bateu e ainda não tem `mascara_url`.
+  - Filtro `--dias`, por exemplo `14/11/2026-21/11/2026,24/11/2026`. Saídas em `runtime/mascaras_historico/<dispositivo>/`, fora do Git.
+- **B1, levantamento rodado (só leitura, 01/12/2026 21:44 UTC, `pi-campo-01`, sem filtro):**
+  - 6.162 capturas da câmera em `galeria_tempos` (11/11 23:46 a 25/11 21:25): 0 com `mascara_url`, 4 sem original no Storage e 6.158 candidatas, 101 delas com original já no PC;
+  - por dia: 11/11 5, 12/11 43, 13/11 527, 14/11 458, 15 a 20/11 cerca de 720 por dia, 21/11 527, 24/11 141 e 25/11 142;
+  - lido: 10,9 MB do RTDB e 8 páginas de listagem do Storage, sem nenhum download;
+  - estimado: 6.057 originais a baixar (~2,0 GB), ~78 min de CPU e 6.158 uploads de ~1,2 KB.
+  - Nada foi baixado nem gravado. Falta o Igor decidir os dias, por exemplo se entram 11 a 13/11 (em casa) e 25/11 (banca).
+- **B2, antes:** `camera_failures` no heartbeat conta só as falhas seguidas e volta a 0 no sucesso. O sincronizador lê o heartbeat a cada 60 s, e nada gerava `camera_falha` (a API e o painel já aceitavam o tipo). A falha de 10/11 12:14 não chegou à nuvem.
+- **B2, depois:**
+  - `raspberry/vision_source.py`: `_camera_failures_total` (acumulado desde o início do coletor), `_camera_last_failure_at` e `_camera_last_failure_error`, que não zeram no sucesso;
+  - `raspberry/heartbeat.py`: campos `camera_failures_total`, `camera_ultima_falha` e `camera_ultima_falha_erro`;
+  - `backend/envio_nuvem._camera`: evento `camera_falha` quando o total sobe, com as falhas novas, o total, as falhas seguidas, a última falha e o erro, mesmo que a câmera tenha voltado antes do heartbeat; `camera_recuperada` quando as falhas seguidas voltam a 0; total menor significa coletor reiniciado (o contador recomeça); estado em `runtime/nuvem.sqlite3`;
+  - `api/modelos.Heartbeat`: os três campos opcionais;
+  - painel: "Falhas da câmera desde o início do coletor" e a última falha em Informações do Dispositivo.
+  - **Ordem obrigatória:** a API (`extra='forbid'`) vai ao ar antes do pacote da Pi; senão o heartbeat novo é recusado com 422. Só no modo `cloud_run`, que é o do campo.
+- **Consumo:**
+  - máscara: +1 upload de ~1,2 KB por captura (720 por dia, ~0,9 MB por dia no Storage; cerca de 21.600 operações de classe A por mês, que, somadas aos originais, passam da cota sem custo de 5.000: ~US$ 0,19 por mês) e +~200 B por análise no RTDB;
+  - B2: +~100 B por heartbeat e ~300 B por evento de falha.
+- **Testes:**
+  - API: `test_api.py` +4 (máscara no Storage com os bytes da prévia, objeto já existente, falha que não recusa a análise e gera o evento, só da câmera e só com bucket); `test_robustez_pi.py` +2 (falha resolvida antes do heartbeat, falha que dura, recuperação e reinício do coletor) e a Pi antiga continua válida; contagens de objetos em `test_envio_pi.py` separadas por prefixo; `test_contrato.py` com os acréscimos `mascara_url` e `mascara_sha256`.
+  - Painel: `test_mascaras.py` (novo, 9) e `test_gallery.py` (acumulado na tela).
+  - Pi: `test_camera_capture.py` +1.
+  - Deploy: `test_mascaras_historico.py` (novo, 3).
+  - `deploy\verificar.py`: 308 testes, 305 executados e 3 pulados, mais 79 da API: 387, todos passando.
+- **Como reverter:** `git revert` do commit, novo deploy da API pela revisão anterior (`gcloud run services update-traffic`) e o pacote anterior na Pi. Os objetos em `mascaras/` e os campos `mascara_*` podem ficar; o painel antigo os ignora.

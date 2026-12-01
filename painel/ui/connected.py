@@ -170,6 +170,12 @@ def device_status(client):
     st.metric('Falhas seguidas da câmera', 'Não informado' if failures is None else failures)
     if beat.get('camera_last_error'):
         st.warning('Último erro da câmera: ' + beat['camera_last_error'])
+    total = beat.get('camera_failures_total')
+    if isinstance(total, int):   # item 5: acumulado desde o início do coletor (versões antigas não informam)
+        st.caption(f'Falhas da câmera desde o início do coletor: {total}.'
+                   + (' Última: ' + timestamp(pd.Timestamp(beat['camera_ultima_falha'])) + ' · '
+                      + (beat.get('camera_ultima_falha_erro') or 'sem mensagem') if beat.get('camera_ultima_falha') else '')
+                   + ' Cada falha aparece em Logs > Eventos do sistema.')
     st.caption('Modelo de IA em uso: ' + (beat.get('model') or 'não informado'))
     if beat.get('model_error'):
         st.error('Modelo indisponível; capturas guardadas sem análise: ' + beat['model_error'])

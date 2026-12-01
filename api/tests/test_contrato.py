@@ -15,7 +15,7 @@ from carga_nuvem import montar_analise, montar_medicao
 from conftest import AGORA, AUT, RTDBFalso, VerificadorFalso, configuracao, medicao, metadados, resultado
 from firebase_sync import Publisher
 
-ACRESCIMOS = {'recebido_em_ms', 'sha256_envio', 'original_sha256'}
+ACRESCIMOS = {'recebido_em_ms', 'sha256_envio', 'original_sha256', 'mascara_url', 'mascara_sha256'}
 
 
 def publicador(db):

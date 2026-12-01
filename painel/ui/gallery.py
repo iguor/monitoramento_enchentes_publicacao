@@ -29,6 +29,8 @@ def details(item, client=None, admin=False):
         from ui import originais
         calculado = originais.caminho(client, item)
         originais.ver_e_baixar(client, item, calculado)
+        from ui import mascaras
+        mascaras.ver(client, item)
         if admin:
             from ui.calibracao import usar_na_calibracao
             usar_na_calibracao(item)

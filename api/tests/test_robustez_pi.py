@@ -108,11 +108,49 @@ def test_queda_curta_entre_amostras_pega_pelo_bit_16(pi, nuvem):
     assert len(eventos_de(rtdb, 'tensao_baixa')) == 1
 
 
+def test_falha_da_camera_vira_evento_mesmo_resolvida_antes_do_heartbeat(pi, nuvem):
+    # Item 5: falha às 12:14 e captura normal às 12:16; o heartbeat seguinte já mostra 0 falhas seguidas.
+    rtdb = nuvem[0]
+    heartbeat_com(pi, camera_failures=0, camera_failures_total=0)
+    pi.ciclos_ate(61)
+    assert not eventos_de(rtdb, 'camera_falha')
+    heartbeat_com(pi, camera_failures=0, camera_failures_total=1, camera_ultima_falha='2026-11-10T15:14:03+00:00',
+                  camera_ultima_falha_erro='Input/output error')
+    pi.ciclos_ate(61)
+    falha = eventos_de(rtdb, 'camera_falha')
+    assert len(falha) == 1 and falha[0]['severidade'] == 'erro'
+    assert falha[0]['detalhes'] == dict(novas=1, total_desde_inicio=1, seguidas=0,
+                                        ultima_falha='2026-11-10T15:14:03+00:00', erro='Input/output error')
+    assert len(eventos_de(rtdb, 'camera_recuperada')) == 1
+    assert rtdb.data['dispositivos']['pi-001']['camera_failures_total'] == 1
+    pi.ciclos_ate(61)                                    # mesmo total: nada novo
+    assert len(eventos_de(rtdb, 'camera_falha')) == 1
+
+
+def test_falha_que_dura_e_reinicio_do_coletor(pi, nuvem):
+    rtdb = nuvem[0]
+    heartbeat_com(pi, camera_failures=2, camera_failures_total=2, camera_last_error='câmera não encontrada')
+    pi.ciclos_ate(61)
+    heartbeat_com(pi, camera_failures=3, camera_failures_total=3)
+    pi.ciclos_ate(61)
+    assert [e['detalhes']['novas'] for e in eventos_de(rtdb, 'camera_falha')] == [2, 1]
+    assert not eventos_de(rtdb, 'camera_recuperada')     # ainda falhando
+    heartbeat_com(pi, camera_failures=0, camera_failures_total=3)
+    pi.ciclos_ate(61)
+    assert len(eventos_de(rtdb, 'camera_recuperada')) == 1
+    heartbeat_com(pi, camera_failures=0, camera_failures_total=0)   # coletor reiniciado: contador recomeça
+    pi.ciclos_ate(61)
+    heartbeat_com(pi, camera_failures=1, camera_failures_total=1)
+    pi.ciclos_ate(61)
+    assert len(eventos_de(rtdb, 'camera_falha')) == 3
+
+
 def test_pi_antiga_sem_os_campos_novos_continua_valida(pi, nuvem):
     pi.heartbeat()
     pi.ciclos_ate(61)
     gravado = nuvem[0].data['dispositivos']['pi-001']
     assert 'throttled' not in gravado and 'horario_confiavel' not in gravado
+    assert 'camera_failures_total' not in gravado and not eventos_de(nuvem[0], 'camera_falha')
     assert nuvem[2].get('/health').status_code == 200 and AUT
 
 

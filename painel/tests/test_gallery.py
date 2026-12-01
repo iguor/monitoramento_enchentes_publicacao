@@ -293,10 +293,15 @@ class GalleryPageTests(unittest.TestCase):
         self.client.heartbeat.return_value = dict(active=True, received_at=datetime.now(timezone.utc).isoformat(), heartbeat=dict(
             interval_seconds=120, critical_level_cm=270, pending=0, sampled_at=datetime.now(timezone.utc).isoformat(),
             camera_status='offline', camera_failures=3, camera_last_error='câmera não encontrada (camera_model=046d:0825)',
-            model='unet_iarah_resnet_final.tflite', model_error='SHA-256 não confere'))
+            model='unet_iarah_resnet_final.tflite', model_error='SHA-256 não confere',
+            camera_failures_total=5, camera_ultima_falha='2026-11-10T15:14:03+00:00', camera_ultima_falha_erro='Input/output error'))
         app.sidebar.radio[0].set_value('Informações do Dispositivo').run()
         self.assertFalse(app.exception)
         self.assertEqual({m.label: m.value for m in app.metric}['Falhas seguidas da câmera'], '3')
+        total = next(c.value for c in app.caption if c.value.startswith('Falhas da câmera desde o início'))
+        self.assertIn('5', total)
+        self.assertIn('10/11/2026 12:14:03', total)   # horário de Brasília
+        self.assertIn('Input/output error', total)
         self.assertTrue(any('câmera não encontrada' in w.value for w in app.warning))
         self.assertTrue(any('unet_iarah_resnet_final.tflite' in c.value for c in app.caption))
         self.assertTrue(any('SHA-256 não confere' in e.value for e in app.error))

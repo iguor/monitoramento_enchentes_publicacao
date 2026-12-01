@@ -134,6 +134,20 @@ class CameraCaptureTests(unittest.TestCase):
         self.assertEqual((beat.snapshot['camera_failures'], beat.snapshot['camera_last_error']), (0, ''))
         self.assertEqual(beat.snapshot['camera_status'], 'online na última captura')
 
+    def test_total_de_falhas_nao_zera_no_sucesso(self):
+        # Item 5: o total acumulado e a última falha ficam depois que a câmera volta.
+        self.cameras([])
+        for _ in range(2):
+            with self.assertRaises(RuntimeError):
+                collect(self.config, self.store)
+        self.cameras([C270])
+        collect(self.config, self.store)
+        beat = Heartbeat(self.root / 'token.txt')
+        beat.update(self.config, 0)
+        self.assertEqual((beat.snapshot['camera_failures'], beat.snapshot['camera_failures_total']), (0, 2))
+        self.assertIn('câmera não encontrada', beat.snapshot['camera_ultima_falha_erro'])
+        self.assertTrue(beat.snapshot['camera_ultima_falha'].endswith('+00:00'))
+
     def test_selects_camera_by_model(self):
         self.cameras([OTHER, C270])
         collect(self.config, self.store)

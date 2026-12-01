@@ -47,6 +47,9 @@ class Heartbeat:
                                  camera_status=config.get('_camera_status', 'não utilizada'),
                                  camera_failures=config.get('_camera_failures', 0),
                                  camera_last_error=config.get('_camera_last_error', ''),
+                                 camera_failures_total=config.get('_camera_failures_total', 0),
+                                 camera_ultima_falha=config.get('_camera_last_failure_at'),
+                                 camera_ultima_falha_erro=config.get('_camera_last_failure_error', ''),
                                  model=Path(str(config.get('model') or 'unet_iarah_model.tflite')).name,
                                  model_error=config.get('_model_error', ''))
             self.snapshot.update(last_analysis=config.get('_last_analysis'),analysis_pending=config.get('_analysis_pending',0))

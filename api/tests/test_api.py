@@ -7,7 +7,10 @@ from fastapi.testclient import TestClient
 from api.main import criar_app
 from api.repositorio import FirebaseRepositorio
 from api.servicos import Servico
-from conftest import (AGORA, AUT, BucketFalso, VerificadorFalso, carga_analise, configuracao, jpeg, medicao)
+from unittest.mock import patch
+
+from conftest import (AGORA, AUT, BlobFalso, BucketFalso, RTDBFalso, VerificadorFalso, carga_analise, configuracao, jpeg,
+                      medicao)
 
 
 def enviar(cliente, carga, cabecalhos=AUT):
@@ -376,3 +379,51 @@ def test_logs_sem_token_nem_conteudo(cliente, caplog):
     texto = caplog.text
     assert 'POST /v1/analises 201 pi-001' in texto
     assert 'tok-' not in texto and carga['previa']['image_base64'][:30] not in texto
+
+
+# ---------- máscara no Storage (item 19) ----------
+
+def test_mascara_da_camera_vai_ao_storage(cliente, rtdb, bucket):
+    import base64
+    import hashlib
+    carga = carga_analise('a1')
+    assert enviar(cliente, carga).status_code == 201
+    objeto = 'mascaras/pi-001/2026-11-05/a1.png'
+    conteudo = base64.b64decode(carga['previa']['mask_base64'])
+    assert bucket.objetos[objeto] == (conteudo, 'image/png')   # os mesmos bytes da prévia, sem recodificar
+    registro = rtdb.data['analises']['pi-001']['a1']
+    assert registro['mascara_url'] == f'gs://{BucketFalso.name}/{objeto}'
+    assert registro['mascara_sha256'] == hashlib.sha256(conteudo).hexdigest()
+    # Reenvio igual: duplicada, sem erro e sem segundo objeto.
+    assert enviar(cliente, carga).status_code == 200
+    assert len([n for n in bucket.objetos if n.startswith('mascaras/')]) == 1
+
+
+def test_mascara_ja_existente_no_storage_nao_recusa(cliente, rtdb, bucket):
+    carga = carga_analise('a1')
+    bucket.objetos['mascaras/pi-001/2026-11-05/a1.png'] = (b'antigo', 'image/png')   # ex.: carga do histórico
+    assert enviar(cliente, carga).status_code == 201
+    assert bucket.objetos['mascaras/pi-001/2026-11-05/a1.png'] == (b'antigo', 'image/png')   # nunca sobrescreve
+    assert rtdb.data['analises']['pi-001']['a1']['mascara_url'].endswith('/a1.png')
+
+
+def test_falha_da_mascara_nao_recusa_a_analise(cliente, rtdb, bucket):
+    def falhar(self, *a, **k):
+        raise TimeoutError('Storage fora')
+    with patch.object(BlobFalso, 'upload_from_string', falhar):
+        resposta = enviar(cliente, carga_analise('a1'))
+    assert resposta.status_code == 201
+    registro = rtdb.data['analises']['pi-001']['a1']
+    assert 'mascara_url' not in registro and 'mascara_sha256' not in registro
+    assert rtdb.data['galeria']['pi-001']['a1']['thumbnail_base64']
+    evento = rtdb.data['eventos']['pi-001']['api-mascara_nao_gravada-a1']
+    assert (evento['tipo'], evento['origem'], evento['detalhes']['analise_id']) == ('mascara_nao_gravada', 'api', 'a1')
+    assert not [n for n in bucket.objetos if n.startswith('mascaras/')]
+
+
+def test_mascara_so_da_camera_e_so_com_bucket(cliente, rtdb, bucket):
+    assert enviar(cliente, carga_analise('t1', aquisicao='images')).status_code == 201
+    assert 'mascara_url' not in rtdb.data['analises']['pi-001']['t1']
+    assert not bucket.objetos
+    sem_bucket = TestClient(criar_app(Servico(FirebaseRepositorio(RTDBFalso(), 'app', None), relogio=lambda: AGORA), VerificadorFalso()))
+    assert enviar(sem_bucket, carga_analise('a2')).status_code == 201

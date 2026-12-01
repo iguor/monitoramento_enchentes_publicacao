@@ -118,6 +118,11 @@ O coletor (`raspberry/`) e a API local não mudam: a agenda de 120 s não depend
 Reversão a qualquer momento: `sync_mode: "firebase_direto"` e reinício só do `enchentes-firebase`
 (o que já foi enviado pela API fica marcado como enviado e não é repetido).
 
+## Máscaras no Storage (item 19, 01/12/2026)
+
+- Cada análise da câmera grava `mascaras/{d}/{AAAA-MM-DD UTC}/{id}.png` (o PNG de `previa.mask_base64`, com `if_generation_match=0`) e `mascara_url` e `mascara_sha256` em `analises/{d}/{id}`. Se o upload falhar, a análise é gravada assim mesmo e fica o evento `mascara_nao_gravada`. A permissão `roles/storage.objectCreator` no bucket inteiro já cobre o prefixo.
+- Histórico e análises sem `mascara_url`: `deploy/nuvem/mascaras_historico.py` (`levantar`, `baixar`, `reprocessar` e `gravar`; só a última grava, e só com `--executar`).
+
 ## Pacote da Pi
 
 `deploy/package_raspberry.py` monta o pacote a partir de um commit (`git ls-tree` + `git cat-file`):

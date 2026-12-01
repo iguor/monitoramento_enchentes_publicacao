@@ -188,7 +188,8 @@ def test_ciclo_completo_com_original_real_de_210_kb(pi, nuvem):
     assert [c[3] for c in originais] == [201]*3
     assert all(190_000 <= c[2] <= 230_000 for c in originais), [c[2] for c in originais]
     assert pi.rede.log.index(originais[0]) > pi.rede.log.index(pi.rede.chamadas('POST', '/v1/medicoes')[-1])
-    assert len(bucket.objetos) == 3
+    assert len([n for n in bucket.objetos if n.startswith('originais/')]) == 3
+    assert len([n for n in bucket.objetos if n.startswith('mascaras/')]) == 3   # item 19: máscara de cada captura
     conteudo, tipo = bucket.objetos['originais/pi-001/2026-11-05/c0.jpg']
     assert conteudo == original_c270() and tipo == 'image/jpeg'
     assert rtdb.data['analises']['pi-001']['c0']['imagem_url'].endswith('/originais/pi-001/2026-11-05/c0.jpg')
@@ -229,7 +230,7 @@ def test_fila_de_30_min_sem_rede_originais_na_segunda_passada(pi, nuvem):
     originais = pi.rede.chamadas('PUT', '/v1/analises/')
     assert len(analises) == 15 and len(medicoes) == 15 and len(originais) == 15
     assert log.index(analises[-1]) < log.index(originais[0]) and log.index(medicoes[-1]) < log.index(originais[0])
-    assert len({c for c in originais if c[3] == 201}) == 15 and len(bucket.objetos) == 15
+    assert len({c for c in originais if c[3] == 201}) == 15 and len([n for n in bucket.objetos if n.startswith('originais/')]) == 15
     assert len(rtdb.data['analises']['pi-001']) == 15 and len(rtdb.data['medicoes']['pi-001']) == 15
     assert pi.envio.fila()['originais_pendentes'] == 0
     assert LOTE >= 15         # as 15 análises cabem num ciclo: o original não atrasa a fila principal
@@ -350,6 +351,6 @@ def test_pi_envia_como_pi_teste_nuvem_sem_mudar_o_device_id_local(tmp_path, nuve
     pi.envio.ciclo()
     assert set(rtdb.data['analises']) == {'pi-teste-nuvem'} and set(rtdb.data['medicoes']) == {'pi-teste-nuvem'}
     assert set(rtdb.data['dispositivos']) == {'pi-teste-nuvem'}
-    assert list(bucket.objetos) == ['originais/pi-teste-nuvem/2026-11-05/t1.jpg']
+    assert sorted(bucket.objetos) == ['mascaras/pi-teste-nuvem/2026-11-05/t1.png', 'originais/pi-teste-nuvem/2026-11-05/t1.jpg']
     assert json.loads(pi.config.read_text())['device_id'] == 'pi-001'
     assert pi.status_analises() == {'t1': 'sent'}
