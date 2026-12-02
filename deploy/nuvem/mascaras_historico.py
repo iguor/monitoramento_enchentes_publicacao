@@ -39,7 +39,7 @@ ID = re.compile(r'^[A-Za-z0-9_-]{1,100}$')
 TOLERANCIA = 1e-9          # diferença máxima aceita na fração de água (0 a 1) entre a Pi e o PC
 MASCARA_MEDIA = 1_250      # bytes de um PNG de máscara (prévia medida: 1.682 B em base64)
 INFERENCIA_PC_S = 0.76     # modelo final no PC, 2 threads (ALTERACOES, 28/10/2026)
-# Cotas sem custo do bucket (Blaze, us-central1), conferidas em firebase.google.com/pricing em 23/11/2026.
+# Cotas sem custo do bucket (Blaze, us-central1), conferidas em firebase.google.com/pricing em 01/12/2026.
 COTA = dict(downloads_mes=50_000, uploads_mes=5_000, gb_baixados_mes=100)
 PRECO_CLASSE_A_POR_MIL = 0.005   # US$, acima da cota (tabela do Cloud Storage, mesma conferência)
 
@@ -213,7 +213,7 @@ def relatorio(base, plano):
         f"custo: {num(COTA['uploads_mes'])} por mês, que a Pi também usa com os originais) e "
         f"{num(e['rtdb_atualizacoes'])} atualizações em analises (~{mb(e['rtdb_atualizacoes_bytes'])}). Se a cota de "
         f"uploads do mês já estiver esgotada: ~US$ " + f"{e['custo_classe_a_usd_se_cota_esgotada']:.4f}".replace('.', ',') + '.',
-        '', 'Cotas e preço: firebase.google.com/pricing e tabela do Cloud Storage, conferidas em 23/11/2026.']
+        '', 'Cotas e preço: firebase.google.com/pricing e tabela do Cloud Storage, conferidas em 01/12/2026.']
     (base/'relatorio.md').write_text('\n'.join(linhas) + '\n', encoding='utf-8')
     print('\n'.join(linhas))
 
