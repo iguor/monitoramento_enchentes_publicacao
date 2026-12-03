@@ -1,4 +1,4 @@
-"""Período com data e hora (Brasília): validação, fuso, virada de dia, sem limite de duração, minuto final,
+"""Período com data e hora (Brasília): validação, fuso, virada de dia, limite de 7 dias, minuto final,
 atalhos, hora digitada, recorte do cache e consulta limitada do intervalo personalizado."""
 from datetime import date, datetime, time, timezone
 import os
@@ -66,24 +66,9 @@ class ValidacaoTests(unittest.TestCase):
         self.assertIsNone(aviso)
         self.assertEqual(intervalo.fim_ms, int(AGORA.timestamp()*1000))
 
-    def test_sem_limite_de_7_dias(self):
-        # Item 4 (01/12/2026): qualquer duração desde a primeira captura; acima de 7 dias o período é "longo".
-        from ui.periodo import longo
-        for inicio in (date(2026, 10, 29), date(2026, 10, 22), date(2026, 10, 6)):   # 7 dias e 1 min, 14 e 30 dias
-            intervalo, aviso = self.ok(inicio, time(10, 0), date(2026, 11, 5), time(10, 1))
-            self.assertIsNone(aviso)
-            self.assertTrue(longo(intervalo.inicio_ms, intervalo.fim_ms))
-        curto, _ = self.ok(date(2026, 10, 29), time(10, 0), date(2026, 11, 5), time(9, 59))
-        self.assertFalse(longo(curto.inicio_ms, curto.fim_ms))   # 7 dias inteiros: ainda curto (até 23:59,999 s a menos)
-
-    def test_estimativa_de_download(self):
-        from ui.periodo import estimativa
-        dia = 86_400_000
-        for dias, mb in ((7, 6.9), (14, 13.8), (30, 29.5)):
-            valor, pct = estimativa(0, dias*dia)
-            self.assertAlmostEqual(valor, mb, delta=0.1)
-            self.assertAlmostEqual(pct, 100*valor/360)
-        self.assertAlmostEqual(estimativa(0, 30*dia, nos=2)[0], 2*estimativa(0, 30*dia)[0])
+    def test_limite_de_7_dias(self):
+        self.ok(date(2026, 10, 29), time(10, 0), date(2026, 11, 5), time(10, 0))
+        self.assertIn('7 dias', self.erro(date(2026, 10, 29), time(10, 0), date(2026, 11, 5), time(10, 1)))
 
     def test_fim_em_agora_vale_o_momento_da_aplicacao(self):
         # "Hoje" preenchido às 14:00 e aplicado às 14:37: o fim é agora, não 14:00:59.
@@ -105,10 +90,8 @@ class AtalhosTests(unittest.TestCase):
         self.assertEqual((movido.inicio_ms, movido.fim_ms), (aberto.inicio_ms, int(AGORA.timestamp()*1000)))
         fechado = Intervalo(ms('2026-11-04 00:00'), ms('2026-11-04 23:59') + 59_999, False)
         self.assertEqual(mover_fim(fechado, AGORA), (fechado, None))
-        longo = Intervalo(ms('2026-10-06 14:00'), ms('2026-11-05 14:00'), True)   # 30 dias: sem limite
-        movido, erro = mover_fim(longo, AGORA)
-        self.assertIsNone(erro)
-        self.assertEqual(movido.fim_ms, int(AGORA.timestamp()*1000))
+        longo = Intervalo(ms('2026-10-29 14:00'), ms('2026-11-05 14:00'), True)
+        self.assertIn('7 dias', mover_fim(longo, AGORA)[1])
 
 
 class HoraDigitadaTests(unittest.TestCase):

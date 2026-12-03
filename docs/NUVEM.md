@@ -120,6 +120,9 @@ Reversão a qualquer momento: `sync_mode: "firebase_direto"` e reinício só do 
 
 ## Máscaras no Storage (item 19, 01/12/2026)
 
+**Revertido em 02/12/2026** por decisão do Igor (manter o sistema no estado da banca): a API, o painel e a Pi não gravam nem leem máscaras, e o script da carga saiu do repositório. O texto abaixo fica como registro; código recuperável nos commits `7e03d01` e `d9f18b8`.
+
+
 - Cada análise da câmera grava `mascaras/{d}/{AAAA-MM-DD UTC}/{id}.png` (o PNG de `previa.mask_base64`, com `if_generation_match=0`) e `mascara_url` e `mascara_sha256` em `analises/{d}/{id}`. Se o upload falhar, a análise é gravada assim mesmo e fica o evento `mascara_nao_gravada`. A permissão `roles/storage.objectCreator` no bucket inteiro já cobre o prefixo.
 - Histórico e análises sem `mascara_url`: `deploy/nuvem/mascaras_historico.py` (`levantar`, `baixar`, `reprocessar` e `gravar`; só a última grava, e só com `--executar`).
 - O `reprocessar` roda no `.venv-otimizar`, que não tem `tzdata` (o Windows não traz a base de fusos para o `ZoneInfo`). Em vez de instalar, aponte para a base da `.venv`: `$env:PYTHONTZPATH = "$PWD\.venv\Lib\site-packages\tzdata\zoneinfo"` antes de `.venv-otimizar\Scripts\python.exe deploy\nuvem\mascaras_historico.py reprocessar ...`. As outras etapas rodam na `.venv`.

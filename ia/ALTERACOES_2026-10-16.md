@@ -608,3 +608,18 @@ Decisão do Igor em 01/12/2026, depois da proposta em `docs/PROPOSTAS_RETENCAO_E
 - **Fica como proposta:** o e-mail de resumo dos alertas suprimidos pelo limite de 15 min.
 - **Testes** (`api/tests/test_notificacao.py`): 3 falhas de conexão geram um único evento `falhou`, sem "@"; destinatário recusado gera evento `parcial` com 1 falha e 1 entrega; entrega na 2ª tentativa sem evento. API: 80 testes.
 - **Como reverter:** `git revert` do commit e novo deploy da API.
+
+## Reversão ao estado da banca (02/12/2026)
+
+Decisão do Igor em 02/12/2026: voltar painel, API e Pi ao estado do dia da banca (commit `9282aff`), para não ampliar a documentação do TCC.
+
+- **Revertidos** (`git revert`, sem reescrever o histórico, do mais novo para o mais antigo):
+  - `a2d3479`: evento `email_falhou` (item 8);
+  - `7e03d01`: máscaras no Storage (item 19) e falha da câmera como evento (item 5);
+  - `5df1df5`: períodos maiores que 7 dias (item 4) e calibração da Análise IA (item 20).
+- **Ficam:** os commits só de documentação (`112cd3a`, `e9d89c5`, `d9f18b8`), as seções acima deste registro e `docs/PROPOSTAS_RETENCAO_E_ALERTAS.md`. O script `deploy/nuvem/mascaras_historico.py` saiu junto com o `7e03d01`; a última versão está em `d9f18b8`.
+- **Conferido:** `git diff 9282aff -- painel/ api/ raspberry/ backend/ ia/ segmentation_media.py analysis_store.py` mostra só este arquivo de registro; o código é idêntico ao da banca. Suíte: 282 testes (279 executados, 3 pulados) e API 73, os mesmos 355 da banca.
+- **Nuvem:** o `gravar` da carga de máscaras nunca rodou; `mascaras/` continua vazio e nenhuma análise tem `mascara_url` ou `mascara_sha256`. As máscaras reprocessadas ficam só no PC (`runtime/mascaras_historico/pi-campo-01`).
+- **Pi:** o pacote com o item 5 nunca foi enviado. O último pacote montado no PC (`runtime/raspberry-application.tar.gz`, 11/11/2026) é do commit `33902ed`, e o código da Pi não mudou entre `33902ed` e `9282aff`.
+- **API:** voltar o tráfego para a revisão da banca (`iarah-api-00002-cdj`, imagem `api:33902ed`), se o deploy de `a2d3479` tiver sido feito (comandos do Igor).
+- **Para recuperar:** `git revert` deste commit, ou `git cherry-pick` dos três commits acima.

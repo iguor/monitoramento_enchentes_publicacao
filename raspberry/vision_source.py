@@ -206,12 +206,6 @@ def analyze_capture(config, cycle, identifier=None):
             content, capture = capture_camera(config, identifier)
         except RuntimeError as exc:
             config['_camera_failures'] = config.get('_camera_failures', 0) + 1
-            # Item 5: contador acumulado desde o início do coletor e a última falha, que NÃO voltam a zero no
-            # sucesso. O sincronizador compara o total e gera camera_falha mesmo se a câmera voltar antes do
-            # próximo heartbeat (a falha de 10/11 12:14 não chegou à nuvem).
-            config['_camera_failures_total'] = config.get('_camera_failures_total', 0) + 1
-            config['_camera_last_failure_at'] = datetime.now(timezone.utc).isoformat()
-            config['_camera_last_failure_error'] = str(exc)[:300]
             config['_camera_status'] = 'offline'
             config['_camera_last_error'] = str(exc)[:300]
             logging.error('Falha da câmera (%s seguida(s)); nenhuma análise criada: %s', config['_camera_failures'], exc)

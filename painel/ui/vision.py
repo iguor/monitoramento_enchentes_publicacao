@@ -43,33 +43,6 @@ def calibration_inputs(settings, key):
     return dict(enabled=enabled, pixels_per_cm=scale, reference_y=reference, reference_level_cm=level, roi=roi, min_confidence=confidence)
 
 
-AVISO_TESTE = ('Estes valores valem só para esta imagem e não mudam a Raspberry. '
-               'Para mudar a calibração do coletor, use Configuração → Calibração da visão computacional.')
-
-
-def origem_calibracao(settings, device=None):
-    """(calibração para os campos, tipo, texto da origem). Só decide o que aparece na tela; o cálculo não muda.
-
-    tipo: 'confirmada' (salva no dispositivo e confirmada), 'nao_confirmada' (salva, diferente do padrão, sem
-    confirmação) ou 'teste' (sem calibração do dispositivo ou igual ao padrão de ia/calibration.py)."""
-    salva = settings.get('calibration') if device else None
-    try:
-        salva = validate(salva) if salva else None
-    except ValueError:
-        salva = None
-    revisao = str(settings.get('revision') or '')[:8]
-    sufixo = f' (revisão {revisao})' if revisao else ''
-    sem_confirmacao = lambda c: {k: v for k, v in c.items() if k != 'enabled'}
-    if salva and salva['enabled']:
-        return salva, 'confirmada', f'Valores da calibração salva e confirmada do dispositivo {device}{sufixo}.'
-    if salva and sem_confirmacao(salva) != sem_confirmacao(DEFAULT):
-        return salva, 'nao_confirmada', (f'Valores da calibração salva do dispositivo {device}{sufixo}, ainda não '
-                                         'confirmada: o nível em cm não é válido para o local até a confirmação.')
-    origem = f'O dispositivo {device} não tem calibração do local' if device else 'Sem dispositivo conectado'
-    return dict(DEFAULT), 'teste', (f'{origem}: os campos abaixo trazem os valores padrão de teste de ia/calibration.py, '
-                                    'não uma calibração real. O nível em cm calculado com eles não representa o local.')
-
-
 def render(client, backend, token):
     backend._admin(token)
     st.subheader('Análise de imagens com IA')
@@ -86,12 +59,9 @@ def render(client, backend, token):
             if cached.get('endpoint') == client.endpoint and cached.get('device_id') == client.device:
                 settings = cached
             st.warning('Configuração do coletor indisponível. A segmentação continua disponível; o nível físico depende de calibração.')
-    inicial, tipo, origem = origem_calibracao(settings, client.device if client else None)
     with st.form('ia_analysis'):
         file = st.file_uploader('Imagem original (PNG ou JPEG, até 20 MB)', type=['png', 'jpg', 'jpeg'])
-        (st.info if tipo == 'confirmada' else st.warning)(origem + ' ' + AVISO_TESTE)
-        with st.expander('Calibração usada nesta análise (teste)', expanded=tipo != 'teste'):
-            calibration = calibration_inputs(dict(calibration=inicial), 'ia_')
+        calibration = calibration_inputs(settings, 'ia_')
         process = st.form_submit_button('Processar imagem', type='primary')
     if process:
         st.session_state.pop('ia_result', None)

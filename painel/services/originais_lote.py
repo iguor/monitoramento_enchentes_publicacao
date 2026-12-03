@@ -29,8 +29,6 @@ COTA_DOWNLOADS_MES = 50_000  # operações de download sem custo por mês (bucke
 ERROS_SEGUIDOS = 5
 CALCULADO, ALTERNATIVA = 'calculado', 'imagem_url (alternativa)'
 COLUNAS = ['arquivo', 'id', 'horario_brasilia', 'caminho', 'caminho_usado', 'status', 'bytes', 'sha256']
-# Com "Incluir máscaras" (item 19): o PNG de cada captura em mascaras/ dentro do ZIP e estas colunas a mais.
-COLUNAS_MASCARA = ['mascara_arquivo', 'mascara_caminho', 'mascara_status', 'mascara_bytes', 'mascara_sha256']
 
 
 def horario(ts_ms):
@@ -105,21 +103,7 @@ def _baixar(client, name, ts):
         return None, objeto, ALTERNATIVA, 'ausente'
 
 
-def _mascara(client, name, ts):
-    """(bytes ou None, caminho, status) da máscara; uma falha de rede vira 'erro' sem interromper a parte."""
-    from services.firebase_client import MascaraAusente, caminho_mascara
-    caminho = caminho_mascara(client.device, name, ts)
-    try:
-        return client._download_object(caminho), caminho, 'incluído'
-    except MascaraAusente:
-        return None, caminho, 'ausente'
-    except PermissionError:
-        raise
-    except OSError:
-        return None, caminho, 'erro'
-
-
-def montar_parte(client, itens, inicio=0, max_itens=MAX_ITENS, max_bytes=MAX_BYTES, mascaras=False):
+def montar_parte(client, itens, inicio=0, max_itens=MAX_ITENS, max_bytes=MAX_BYTES):
     """itens: [(timestamp_ms, id)] do período, do mais antigo ao mais novo. Monta a parte que começa em
     itens[inicio]: para em max_itens ou antes de passar de max_bytes (o item seguinte abre a próxima parte).
     Falhas de rede viram 'erro' no manifesto; ERROS_SEGUIDOS falhas seguidas interrompem com ConnectionError."""
@@ -143,23 +127,13 @@ def montar_parte(client, itens, inicio=0, max_itens=MAX_ITENS, max_bytes=MAX_BYT
             if conteudo is not None:
                 zf.writestr(arquivo, conteudo)
                 usados += len(conteudo)
-            linha = dict(arquivo=arquivo if conteudo is not None else '', id=name,
-                         horario_brasilia=horario(ts).strftime('%d/%m/%Y %H:%M:%S'), caminho=caminho,
-                         caminho_usado=usado, status=status, bytes=len(conteudo) if conteudo else 0,
-                         sha256=hashlib.sha256(conteudo).hexdigest() if conteudo else '')
-            if mascaras:
-                png, caminho_png, status_png = _mascara(client, name, ts)
-                arquivo_png = 'mascaras/' + arquivo[:-4] + '.png'
-                if png is not None:
-                    zf.writestr(arquivo_png, png)
-                    usados += len(png)
-                linha.update(mascara_arquivo=arquivo_png if png is not None else '', mascara_caminho=caminho_png,
-                             mascara_status=status_png, mascara_bytes=len(png) if png else 0,
-                             mascara_sha256=hashlib.sha256(png).hexdigest() if png else '')
-            linhas.append(linha)
+            linhas.append(dict(arquivo=arquivo if conteudo is not None else '', id=name,
+                               horario_brasilia=horario(ts).strftime('%d/%m/%Y %H:%M:%S'), caminho=caminho,
+                               caminho_usado=usado, status=status, bytes=len(conteudo) if conteudo else 0,
+                               sha256=hashlib.sha256(conteudo).hexdigest() if conteudo else ''))
             i += 1
         texto = StringIO()
-        escritor = csv.DictWriter(texto, fieldnames=COLUNAS + (COLUNAS_MASCARA if mascaras else []))
+        escritor = csv.DictWriter(texto, fieldnames=COLUNAS)
         escritor.writeheader()
         escritor.writerows(linhas)
         zf.writestr('manifesto.csv', texto.getvalue().encode('utf-8-sig'))

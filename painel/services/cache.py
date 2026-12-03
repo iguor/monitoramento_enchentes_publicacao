@@ -47,9 +47,7 @@ class HistoryStore:
       perder itens que chegam atrasados (ex.: reenvio da fila com timestamp antigo).
     - Recarga completa do período a cada FULL_S (1 h) até 24 h de período; acima disso, período/24
       (7 dias: a cada 7 h). Também recarrega quando a tela pede um período mais antigo.
-    - Guarda no máximo MAX_AGE_MS (7 dias): a memória do Streamlit Cloud é limitada. Desde 01/12/2026 isso é só
-      a janela do cache que se atualiza sozinho (períodos relativos de até 7 dias); períodos maiores são lidos
-      uma vez, em fatias diárias (DayStore), e não passam por aqui."""
+    - Corta em MAX_AGE_MS (7 dias): a memória do Streamlit Cloud é limitada."""
     INCREMENTAL_S = 60
     FULL_S = 3600
     OVERLAP_MS = 10 * 60 * 1000
@@ -104,55 +102,6 @@ class HistoryStore:
         return sorted(rows, key=lambda r: (r.get('timestamp_ms', 0), r['id']), reverse=True)
 
 
-def dias_brasilia(inicio_ms, fim_ms):
-    """[(início do dia, fim do dia)] em ms dos dias de Brasília que cobrem [inicio_ms, fim_ms]."""
-    from datetime import datetime, time as dtime, timedelta
-    from zoneinfo import ZoneInfo
-    fuso = ZoneInfo('America/Sao_Paulo')
-    dia = datetime.fromtimestamp(inicio_ms/1000, fuso).date()
-    ultimo = datetime.fromtimestamp(fim_ms/1000, fuso).date()
-    saida = []
-    while dia <= ultimo:
-        comeco = int(datetime.combine(dia, dtime(0, 0), fuso).timestamp()*1000)
-        proximo = int(datetime.combine(dia + timedelta(days=1), dtime(0, 0), fuso).timestamp()*1000)
-        saida.append((comeco, proximo - 1))
-        dia += timedelta(days=1)
-    return saida
-
-
-class DayStore:
-    """Períodos longos (> 7 dias), lidos em fatias de um dia de Brasília.
-
-    Um dia que terminou há mais de FECHADO_MS (a mesma tolerância de atrasados da leitura incremental) não muda
-    mais: a fatia inteira fica num LRU do servidor, só com os campos usados pela tela (enxugar). Repetir a
-    consulta relê só os dias ainda abertos (o dia corrente), recortados ao período. Nunca há recarga automática."""
-    FECHADO_MS = HistoryStore.OVERLAP_MS
-
-    def __init__(self, max_entries=120, max_bytes=40_000_000, clock=time.time):
-        self.fatias = ImageCache(max_entries=max_entries, max_bytes=max_bytes)
-        self.clock = clock
-
-    def fetch(self, chave, query, inicio_ms, fim_ms, enxugar=None):
-        """query(início, fim) -> {id: registro}; chave identifica (projeto, nó, dispositivo).
-        Devolve os registros de [inicio_ms, fim_ms], do mais novo ao mais antigo."""
-        import json
-        agora_ms = int(self.clock()*1000)
-        prepara = lambda bruto: [enxugar(dict(r, id=r.get('id', k))) if enxugar else dict(r, id=r.get('id', k))
-                                 for k, r in (bruto or {}).items()]
-        linhas = []
-        for comeco, fim_dia in dias_brasilia(inicio_ms, fim_ms):
-            if fim_dia < agora_ms - self.FECHADO_MS:
-                fatia = self.fatias.get((*chave, comeco))
-                if fatia is None:
-                    fatia = prepara(query(comeco, fim_dia))
-                    tamanho = len(json.dumps(fatia, separators=(',', ':'), ensure_ascii=False, default=str).encode())
-                    self.fatias.put((*chave, comeco), fatia, tamanho)
-            else:   # dia ainda aberto: só o trecho pedido, sem guardar
-                fatia = prepara(query(max(inicio_ms, comeco), min(fim_ms, fim_dia)))
-            linhas.extend(r for r in fatia if inicio_ms <= r.get('timestamp_ms', 0) <= fim_ms)
-        return sorted(linhas, key=lambda r: (r.get('timestamp_ms', 0), r['id']), reverse=True)
-
-
 class TTLCache:
     """Valores pequenos com validade em segundos (ex.: primeira e última captura de cada dispositivo)."""
     def __init__(self, ttl_s, clock=time.time):
@@ -175,8 +124,6 @@ _STORES = {}
 IMAGES = ImageCache(max_entries=64)
 # Originais do bucket (até 1 MB cada), baixados só pelo botão "Ver imagem original".
 ORIGINAIS = ImageCache(max_entries=8, max_bytes=8_000_000)
-# Máscaras PNG do bucket (item 19, ~1,2 KB cada), baixadas só por "Ver máscaras" na Galeria.
-MASCARAS = ImageCache(max_entries=64, max_bytes=4_000_000)
 # imagem_url já lidas (texto curto; só as que existem), para "Detalhes" mostrar o caminho gravado.
 ORIGINAIS_URL = ImageCache(max_entries=512)
 # Consultas de intervalos personalizados já fechados: 8 entradas e no máximo 30 MB no total
@@ -185,9 +132,6 @@ RANGES = ImageCache(max_entries=8, max_bytes=30_000_000)
 # Primeira e última captura por (projeto, dispositivo), para os limites do calendário de período:
 # duas consultas de 1 item (~100 B) a cada 5 min por servidor, só enquanto alguém usa as telas de período.
 LIMITES = TTLCache(ttl_s=300)
-# Períodos longos (> 7 dias): fatias diárias fechadas, enxutas, até 120 dias-nó e 40 MB (JSON) por servidor
-# (30 dias de análises enxutas: ~15 MB).
-DIAS = DayStore()
 
 
 def history(*key):

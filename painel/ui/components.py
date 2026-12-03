@@ -34,20 +34,6 @@ def table(frame):
     st.dataframe(display, hide_index=True, width="stretch")
 
 
-def tabela_paginada(frame, chave, tamanho=50):
-    """Tabela em páginas de `tamanho` linhas, na ordem recebida (mais nova primeiro); o CSV continua completo."""
-    from services.agregacao import pagina
-    if frame.empty:
-        table(frame)
-        return
-    paginas = pagina(len(frame), tamanho, 1)[0]
-    escolhida = st.number_input(f'Página da tabela (de {paginas})', min_value=1, max_value=paginas, value=1, step=1,
-                                key='pagina_'+chave) if paginas > 1 else 1
-    _, atual, inicio, fim = pagina(len(frame), tamanho, escolhida)
-    table(frame.iloc[inicio:fim])
-    st.caption(f'{len(frame)} registros · página {atual} de {paginas} ({tamanho} por página). O CSV traz o período inteiro.')
-
-
 def style():
     st.html("""<style>
     .block-container {padding-top:6rem; padding-bottom:2rem; max-width:1400px;}

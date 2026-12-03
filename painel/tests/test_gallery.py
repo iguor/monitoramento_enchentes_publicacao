@@ -203,13 +203,10 @@ class GalleryPageTests(unittest.TestCase):
         app.text_input(key='galeria_periodo_hf').set_value('09:00')
         next(b for b in app.button if b.label == 'Aplicar').click().run()
         self.assertTrue(any('O fim deve ser depois do início.' in e.value for e in app.error))
-        # Mais de 7 dias é aceito desde o item 4 (01/12/2026): conta o período inteiro.
         app.date_input(key='galeria_periodo_di').set_value(self.now.date() - timedelta(days=8))
         app.text_input(key='galeria_periodo_hf').set_value('11:00')
         next(b for b in app.button if b.label == 'Aplicar').click().run()
-        self.assertFalse(app.error)
-        oito = datetime.combine(self.now.date() - timedelta(days=8), time(10, 0), BRASILIA)
-        self.assertEqual(self.counts()[-1][0], ms(oito))
+        self.assertTrue(any('7 dias' in e.value for e in app.error))
         app.date_input(key='galeria_periodo_di').set_value(self.now.date())
         app.text_input(key='galeria_periodo_hf').set_value('24:00')
         next(b for b in app.button if b.label == 'Aplicar').click().run()
@@ -217,12 +214,12 @@ class GalleryPageTests(unittest.TestCase):
         app.text_input(key='galeria_periodo_hf').set_value('10:60')
         next(b for b in app.button if b.label == 'Aplicar').click().run()
         self.assertTrue(any('minutos vão de 00 a 59' in e.value for e in app.error))
-        self.assertEqual(len(self.counts()), 2)  # a consulta inicial e a de 8 dias; os inválidos não consultam
+        self.assertEqual(len(self.counts()), 1)  # só a consulta inicial
         app.text_input(key='galeria_periodo_hi').set_value('930')  # hora incompleta: recusada
         app.text_input(key='galeria_periodo_hf').set_value('10:15')
         next(b for b in app.button if b.label == 'Aplicar').click().run()
         self.assertTrue(any('Digite a hora completa' in e.value for e in app.error))
-        self.assertEqual(len(self.counts()), 2)
+        self.assertEqual(len(self.counts()), 1)
         app.text_input(key='galeria_periodo_hi').set_value('0930')  # HHMM completa: aplicada e mostrada como 09:30
         next(b for b in app.button if b.label == 'Aplicar').click().run()
         self.assertEqual(app.text_input(key='galeria_periodo_hi').value, '09:30')
@@ -293,15 +290,10 @@ class GalleryPageTests(unittest.TestCase):
         self.client.heartbeat.return_value = dict(active=True, received_at=datetime.now(timezone.utc).isoformat(), heartbeat=dict(
             interval_seconds=120, critical_level_cm=270, pending=0, sampled_at=datetime.now(timezone.utc).isoformat(),
             camera_status='offline', camera_failures=3, camera_last_error='câmera não encontrada (camera_model=046d:0825)',
-            model='unet_iarah_resnet_final.tflite', model_error='SHA-256 não confere',
-            camera_failures_total=5, camera_ultima_falha='2026-11-10T15:14:03+00:00', camera_ultima_falha_erro='Input/output error'))
+            model='unet_iarah_resnet_final.tflite', model_error='SHA-256 não confere'))
         app.sidebar.radio[0].set_value('Informações do Dispositivo').run()
         self.assertFalse(app.exception)
         self.assertEqual({m.label: m.value for m in app.metric}['Falhas seguidas da câmera'], '3')
-        total = next(c.value for c in app.caption if c.value.startswith('Falhas da câmera desde o início'))
-        self.assertIn('5', total)
-        self.assertIn('10/11/2026 12:14:03', total)   # horário de Brasília
-        self.assertIn('Input/output error', total)
         self.assertTrue(any('câmera não encontrada' in w.value for w in app.warning))
         self.assertTrue(any('unet_iarah_resnet_final.tflite' in c.value for c in app.caption))
         self.assertTrue(any('SHA-256 não confere' in e.value for e in app.error))

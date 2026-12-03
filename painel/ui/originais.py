@@ -83,9 +83,7 @@ def lote(client, start_ms, end_ms, sufixo):
             st.info(SEM_BUCKET)
             return
         estado = st.session_state.setdefault('originais_lote', {})
-        mascaras = st.checkbox('Incluir máscaras (PNG 256 × 256 de todas as classes, ~1,2 KB cada, pasta mascaras/ do ZIP)',
-                               key='originais_lote_mascaras')
-        assinatura = (client.device, start_ms, end_ms, mascaras)   # mudar a opção recomeça o lote
+        assinatura = (client.device, start_ms, end_ms)
         if estado.get('assinatura') != assinatura:   # trocar o período descarta a lista e a parte montada
             estado.clear()
             estado['assinatura'] = assinatura
@@ -110,19 +108,15 @@ def lote(client, start_ms, end_ms, sufixo):
         if not itens:
             st.info('Nenhuma captura neste período.')
         else:
-            _partes(client, estado, itens, sufixo, mascaras)
+            _partes(client, estado, itens, sufixo)
         if st.button('Recomeçar', key='originais_lote_recomecar'):
             estado.clear()
             _limpar_confirmacoes()
             st.rerun()
 
 
-def _partes(client, estado, itens, sufixo, mascaras=False):
+def _partes(client, estado, itens, sufixo):
     e = _plano(estado, itens)
-    if mascaras:
-        st.caption(f"Com as máscaras, o lote usa {2*e['imagens']} operações de download do Storage (uma por original e "
-                   f"uma por máscara: {2*e['cota_pct']:.1f}% da cota mensal sem custo). Capturas sem máscara (antes do "
-                   'item 19 ou com falha no upload) aparecem como ausentes no manifesto.')
     if e['exata']:
         st.write(f"**{e['imagens']} imagens**, {formatar_tamanho(e['bytes'])} no total (tamanhos lidos do Storage), "
                  f"em {e['partes']} parte(s). Usa {e['cota_pct']:.1f}% da cota mensal sem custo de 50.000 downloads do Storage.")
@@ -164,7 +158,7 @@ def _partes(client, estado, itens, sufixo, mascaras=False):
         estado['zip'] = None   # libera a parte anterior antes de montar a próxima
         try:
             with st.spinner('Baixando os originais do Storage...'):
-                nova = client.originais_parte(itens, comeco, mascaras=True) if mascaras else client.originais_parte(itens, comeco)
+                nova = client.originais_parte(itens, comeco)
         except PermissionError:
             raise
         except (ConnectionError, OSError) as exc:

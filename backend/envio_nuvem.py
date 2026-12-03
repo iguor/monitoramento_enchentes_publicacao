@@ -47,8 +47,7 @@ CAMPOS_HEARTBEAT = ('device_id', 'interval_seconds', 'critical_level_cm', 'hyste
                     'source_mode', 'calibration', 'last_success', 'last_error', 'camera_status', 'camera_failures',
                     'camera_last_error', 'model', 'model_error', 'last_analysis', 'analysis_pending',
                     'disk_free_bytes', 'disk_total_bytes', 'cpu_c', 'horario_confiavel', 'throttled',
-                    'tensao_baixa_agora', 'tensao_baixa_desde_boot', 'camera_failures_total', 'camera_ultima_falha',
-                    'camera_ultima_falha_erro')
+                    'tensao_baixa_agora', 'tensao_baixa_desde_boot')
 
 
 class ErroTransitorio(Exception):
@@ -433,29 +432,6 @@ class EnvioNuvem:
         elif anterior['agora'] and not atual['agora']:
             self._evento('tensao_normalizada', 'info', 'Tensão da alimentação normalizada', dict(throttled=bruto))
 
-    def _camera(self, dados):
-        """Item 5: camera_falha quando o total acumulado de falhas do coletor sobe (pega falhas que se resolvem antes
-        do heartbeat seguinte) e camera_recuperada quando as falhas seguidas voltam a 0. Total menor que o guardado:
-        o coletor reiniciou e o contador recomeçou."""
-        total = dados.get('camera_failures_total')
-        if not isinstance(total, int) or isinstance(total, bool):
-            return   # coletor antigo, sem o contador
-        seguidas = dados.get('camera_failures') if isinstance(dados.get('camera_failures'), int) else 0
-        anterior = self._ler('camera') or dict(total=0, falhando=False)
-        base = anterior['total'] if total >= anterior['total'] else 0
-        novas = total - base
-        if novas == 0 and anterior['falhando'] == (seguidas > 0) and total == anterior['total']:
-            return
-        self._gravar('camera', dict(total=total, falhando=seguidas > 0))
-        if novas > 0:
-            erro = str(dados.get('camera_ultima_falha_erro') or dados.get('camera_last_error') or '')[:200]
-            self._evento('camera_falha', 'erro', f'Falha da câmera: {novas} nova(s) desde o último aviso; '
-                         f'{seguidas} seguida(s) agora', dict(novas=novas, total_desde_inicio=total, seguidas=seguidas,
-                                                             ultima_falha=dados.get('camera_ultima_falha'), erro=erro))
-            logging.warning('Falha da câmera registrada como evento (%d nova(s))', novas)
-        if (anterior['falhando'] or novas > 0) and seguidas == 0:
-            self._evento('camera_recuperada', 'info', 'Câmera voltou a capturar', dict(total_desde_inicio=total))
-
     def _heartbeat(self, agora, fila):
         if agora - (self._ler('heartbeat_em') or 0) < HEARTBEAT_A_CADA_S:
             return
@@ -472,7 +448,6 @@ class EnvioNuvem:
             return
         dados = json.loads(linha[1])
         self._tensao(dados)
-        self._camera(dados)
         corpo = {k: dados[k] for k in CAMPOS_HEARTBEAT if dados.get(k) is not None}
         corpo.update(device_id=self.nuvem, fila_nuvem=fila, config_revisao=self._ler('config_aplicada'))
         if corpo['config_revisao'] is None:

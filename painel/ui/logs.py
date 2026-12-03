@@ -11,8 +11,8 @@ import time
 import pandas as pd
 import streamlit as st
 
-from ui.components import csv_bytes, tabela_paginada
-from ui.periodo import BRASILIA, longo
+from ui.components import csv_bytes, table
+from ui.periodo import BRASILIA
 
 TTL_S = 60
 NOTIFICACAO = {'enviada': 'enviada', 'pendente': 'reenvio pendente', 'parcial': 'parcial', 'falhou': 'falhou',
@@ -30,25 +30,17 @@ def _sufixo(start_ms, end_ms):
     return f'{f(start_ms)}_{f(end_ms)}'
 
 
-def _cached(kind, signature, end_ms, fetch, start_ms=None):
+def _cached(kind, signature, end_ms, fetch):
     """Resultado guardado na sessão por (aba, período). Períodos que ainda recebem dados: refeito a cada TTL_S."""
     store = st.session_state.setdefault('logs_cache', {})
     key = (kind, signature)
     entry = store.get(key)
     now = time.time()
-    # Período longo (> 7 dias): lido uma vez, só em "Aplicar", como um intervalo fechado.
-    closed = end_ms < now*1000 - FECHADO_MS or (start_ms is not None and longo(start_ms, end_ms))
+    closed = end_ms < now*1000 - FECHADO_MS
     if entry is None or (not closed and now - entry[0] >= TTL_S):
         entry = (now, fetch())
         store[key] = entry
     return entry[1]
-
-
-def _limite(client, rows):
-    maximo = getattr(client, 'LOG_MAX', None)
-    if isinstance(maximo, int) and len(rows) >= maximo:
-        st.warning(f'Mostrando os {maximo} registros mais recentes do período (limite por consulta). '
-                   'Para ver os mais antigos, escolha um período menor.')
 
 
 def _export(frame, name, start_ms, end_ms):
@@ -58,7 +50,7 @@ def _export(frame, name, start_ms, end_ms):
 
 def _alertas(client, backend, token, start_ms, end_ms, signature):
     if hasattr(client, 'alerts'):
-        rows = _cached('alertas', signature, end_ms, lambda: client.alerts(start_ms, end_ms), start_ms)
+        rows = _cached('alertas', signature, end_ms, lambda: client.alerts(start_ms, end_ms))
     else:  # API local da Pi: os alertas vêm marcados nas medições
         readings = client.readings(since_ms=start_ms).get('readings', [])
         rows = [dict(r, timestamp_ms=int(pd.Timestamp(r['timestamp']).timestamp()*1000), id_medicao=r['id'],
@@ -75,8 +67,7 @@ def _alertas(client, backend, token, start_ms, end_ms, signature):
     if frame.empty:
         st.info('Nenhum alerta neste período. Alertas de nível exigem calibração física confirmada.')
     else:
-        _limite(client, rows)
-        tabela_paginada(frame, 'logs_alertas')
+        table(frame)
         _export(frame, 'alertas', start_ms, end_ms)
     st.caption('Notificação por e-mail: enviada, reenvio pendente, parcial (parte dos destinatários falhou), falhou, '
                'suprimida (limite de 1 e-mail a cada 15 min), sem destinatários ou não configurada (sem e-mail na API). '
@@ -84,14 +75,14 @@ def _alertas(client, backend, token, start_ms, end_ms, signature):
 
 
 def _acessos(client, backend, token, start_ms, end_ms, signature):
-    frame = _cached('acessos', signature, end_ms, lambda: backend.logs(token, 'acessos', start_ms, end_ms), start_ms)
+    frame = _cached('acessos', signature, end_ms, lambda: backend.logs(token, 'acessos', start_ms, end_ms))
     if not frame.empty:
         moments = pd.to_datetime(frame.timestamp, utc=True, format='mixed')
         frame = frame[(moments >= pd.Timestamp(start_ms, unit='ms', tz='UTC')) & (moments <= pd.Timestamp(end_ms, unit='ms', tz='UTC'))]
     if frame.empty:
         st.info('Nenhum acesso neste período.')
     else:
-        tabela_paginada(frame, 'logs_acessos')
+        table(frame)
         _export(frame, 'acessos', start_ms, end_ms)
 
 
@@ -99,7 +90,7 @@ def _eventos(client, backend, token, start_ms, end_ms, signature):
     if not hasattr(client, 'events'):
         st.info('Eventos do sistema são registrados pela API na nuvem e lidos do Firebase.')
         return
-    rows = _cached('eventos', signature, end_ms, lambda: client.events(start_ms, end_ms), start_ms)
+    rows = _cached('eventos', signature, end_ms, lambda: client.events(start_ms, end_ms))
     rows = [r for r in rows if start_ms <= r.get('timestamp_ms', 0) <= end_ms]
     frame = pd.DataFrame([[_horario(r['timestamp_ms']), r.get('tipo', ''), r.get('severidade', ''), r.get('mensagem', ''),
                            r.get('origem', ''), json.dumps(r['detalhes'], ensure_ascii=False) if r.get('detalhes') else '']
@@ -108,8 +99,7 @@ def _eventos(client, backend, token, start_ms, end_ms, signature):
     if frame.empty:
         st.info('Nenhum evento neste período.')
     else:
-        _limite(client, rows)
-        tabela_paginada(frame, 'logs_eventos')
+        table(frame)
         _export(frame, 'eventos', start_ms, end_ms)
     st.caption('Falhas de câmera, envio à nuvem, configuração aplicada e divergências de alerta, registrados pela Pi e pela API.')
 

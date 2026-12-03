@@ -15,23 +15,6 @@ from server import validate as validate_reading
 
 TRAFFIC = {}  # bytes por categoria quando IARAH_MEDIR_TRAFEGO=1 (medição de consumo)
 ORIGINAL_MAX = 1_000_000  # bytes de um original aceitos pelo painel
-MASCARA_MAX = 200_000     # PNG da máscara: mesmo limite da prévia na API (api/modelos.Previa)
-PREFIXOS_BUCKET = ('originais', 'mascaras')   # únicos prefixos do bucket que o painel lê, sempre do próprio dispositivo
-
-
-LONGO_MS = 7 * 24 * 3600 * 1000   # igual a ui/periodo.LONGO_MS: acima disso, leitura em fatias diárias
-# Campos de analises usados por Dashboard (gráfico, tabela e CSV); o resto (capture, calibration...) não fica
-# na memória dos períodos longos.
-CAMPOS_ANALISE = ('id', 'timestamp', 'timestamp_ms', 'acquisition', 'source_name', 'water_fraction', 'inference_ms',
-                  'calibrated', 'reason', 'quality', 'model_name', 'model_sha256', 'recebido_em_ms', 'processing_site')
-
-
-def _enxugar_analise(registro):
-    saida = {k: registro[k] for k in CAMPOS_ANALISE if k in registro}
-    qualidade = registro.get('quality')
-    if isinstance(qualidade, dict):
-        saida['quality'] = {k: qualidade[k] for k in ('imagem_inadequada', 'motivo') if k in qualidade}
-    return saida
 
 
 class OriginalAusente(OSError):
@@ -44,16 +27,6 @@ def caminho_original(device, name, timestamp_ms):
     A pasta usa a data em UTC: capturas das 21:00 às 23:59 de Brasília ficam na pasta do dia seguinte."""
     dia = datetime.fromtimestamp(int(timestamp_ms)/1000, timezone.utc).strftime('%Y-%m-%d')
     return f'originais/{device}/{dia}/{name}.jpg'
-
-
-class MascaraAusente(OSError):
-    """A captura não tem máscara no Storage (anterior ao item 19 e ainda não completada pelo
-    deploy/nuvem/mascaras_historico.py, ou upload que falhou na API: evento mascara_nao_gravada)."""
-
-
-def caminho_mascara(device, name, timestamp_ms):
-    """mascaras/{device}/{AAAA-MM-DD UTC}/{id}.png, como api/servicos.gravar_mascara (mesma pasta UTC do original)."""
-    return caminho_original(device, name, timestamp_ms).replace('originais/', 'mascaras/', 1)[:-4] + '.png'
 
 
 def _nao_encontrado(exc):
@@ -96,11 +69,6 @@ class FirebaseClient:
                 q = q.end_at(end)
             return self._measured(q.get() or {}, node)
         try:
-            if until_ms is not None and until_ms - since_ms > LONGO_MS:
-                # Período longo (> 7 dias): fatias diárias; dias fechados ficam no cache do servidor (DIAS).
-                from services.cache import DIAS
-                enxugar = _enxugar_analise if node == 'analises' else None
-                return DIAS.fetch((self.backend.settings.project_id, node, self.device), query, since_ms, until_ms, enxugar)
             store = history(self.backend.settings.project_id, node, self.device)
             if until_ms is None:
                 return store.fetch(query, since_ms)
@@ -171,38 +139,21 @@ class FirebaseClient:
         return url[len(f'gs://{bucket.name}/'):]
 
     def _download_object(self, objeto):
-        """Bytes de originais/{device}/... (até ORIGINAL_MAX) ou mascaras/{device}/... (até MASCARA_MAX) no bucket
-        privado. OriginalAusente (ou MascaraAusente) se o objeto não existir; OSError para outras falhas."""
+        """Bytes de originais/{device}/... no bucket privado (até ORIGINAL_MAX). OriginalAusente se o objeto
+        não existir; OSError para outras falhas do Storage."""
         bucket = self.publisher.bucket
         if bucket is None:
             raise OSError('Storage não configurado neste painel')
-        prefixo = objeto.split('/', 1)[0] if isinstance(objeto, str) else ''
-        if (prefixo not in PREFIXOS_BUCKET or not objeto.startswith(f'{prefixo}/{self.device}/') or '..' in objeto):
-            raise ValueError('Caminho de objeto inválido')
-        mascara = prefixo == 'mascaras'
+        if not isinstance(objeto, str) or not objeto.startswith(f'originais/{self.device}/') or '..' in objeto:
+            raise ValueError('Caminho de original inválido')
         try:
             content = bucket.blob(objeto).download_as_bytes(timeout=10, retry=None)
         except Exception as exc:
             if _nao_encontrado(exc):
-                raise (MascaraAusente('Máscara inexistente no Storage') if mascara
-                       else OriginalAusente('Original inexistente no Storage')) from None
-            raise OSError('Máscara indisponível no Storage' if mascara else 'Imagem original indisponível no Storage') from None
-        if len(content) > (MASCARA_MAX if mascara else ORIGINAL_MAX):
-            raise OSError('Arquivo excede o limite')
-        return content
-
-    def mascara(self, name, timestamp_ms):
-        """PNG da máscara de uma captura (item 19), só sob demanda ("Ver máscaras"): 1 download de ~1,2 KB do
-        Storage, pelo caminho calculado (sem leitura do RTDB). Cache por id (MASCARAS). MascaraAusente se não houver."""
-        identifier(name)
-        self.backend.current_user(self.token)
-        from services.cache import MASCARAS
-        key = (self.backend.settings.project_id, self.device, name)
-        cached = MASCARAS.get(key)
-        if cached is not None:
-            return cached
-        content = self._download_object(caminho_mascara(self.device, name, timestamp_ms))
-        MASCARAS.put(key, content, len(content))
+                raise OriginalAusente('Original inexistente no Storage') from None
+            raise OSError('Imagem original indisponível no Storage') from None
+        if len(content) > ORIGINAL_MAX:
+            raise OSError('Imagem original excede o limite')
         return content
 
     def _original(self, url):
@@ -282,8 +233,7 @@ class FirebaseClient:
         return tamanhos
 
     def originais_parte(self, itens, inicio=0, **limites):
-        """Uma parte do download em lote (só ADM): ZIP com até 200 originais e 40 MB (originais_lote); com
-        mascaras=True, também o PNG da máscara de cada captura."""
+        """Uma parte do download em lote (só ADM): ZIP com até 200 originais e 40 MB (originais_lote)."""
         self.backend._admin(self.token)
         from services.originais_lote import montar_parte
         return montar_parte(self, itens, inicio, **limites)

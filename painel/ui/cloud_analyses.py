@@ -1,7 +1,7 @@
 """Resultados da IA lidos da nuvem, sem converter segmentação em alturas fictícias."""
 import pandas as pd
 import streamlit as st
-from ui.components import table, csv_bytes, tabela_paginada
+from ui.components import table, csv_bytes
 from ui.components import timestamp
 from segmentation_media import layers
 
@@ -59,7 +59,7 @@ def original_button(client, name):
             st.warning('Imagem original indisponível.')
 
 
-def render(page,client,records,backend,token,export_name='analises_ia.csv',periodo_ms=None):
+def render(page,client,records,backend,token,export_name='analises_ia.csv'):
     frame=pd.DataFrame(records)
     frame['timestamp']=pd.to_datetime(frame.timestamp,utc=True)
     frame=frame.sort_values('timestamp',ascending=False)
@@ -84,14 +84,11 @@ def render(page,client,records,backend,token,export_name='analises_ia.csv',perio
                 except OSError:
                     st.caption(row.source_name+' · imagem local indisponível')
     elif page=='Dashboard':
-        from services.agregacao import ROTULOS, agregar, regra
         chart=frame[['timestamp','Água (%)']].copy()
         chart.timestamp=chart.timestamp.dt.tz_convert('America/Sao_Paulo').dt.tz_localize(None)
-        modo=regra(*periodo_ms) if periodo_ms else None
-        st.line_chart(agregar(chart.set_index('timestamp').sort_index(),modo))
-        st.caption(f'Gráfico: {ROTULOS[modo]} (horários de Brasília). Tabela e CSV com todas as análises do período.')
+        st.line_chart(chart.set_index('timestamp'))
         display=frame[['timestamp','source_name','Água (%)','inference_ms','calibrated','model_sha256']]
-        tabela_paginada(display,'dashboard_analises')
+        table(display)
         st.download_button('Exportar análises (CSV)',csv_bytes(export_frame(frame)),export_name,'text/csv')
 
 

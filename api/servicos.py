@@ -3,8 +3,7 @@
 Só biblioteca padrão: o teste de contrato (backend/tests/test_contrato_api.py) roda este módulo
 ao lado do Publisher da Pi e compara os nós gravados. Os nós existentes mantêm o formato de
 backend/firebase_sync.py; os campos novos são só acréscimos (recebido_em_ms, sha256_envio,
-original_sha256, imagem_url, mascara_url e mascara_sha256 em analises, timestamp_ms em alertas)."""
-import base64
+original_sha256, imagem_url, timestamp_ms em alertas)."""
 from datetime import datetime, timezone
 import hashlib
 import json
@@ -117,36 +116,8 @@ class Servico:
         registro = dict(meta, images_location='rtdb_preview', recebido_em_ms=self.agora_ms(), sha256_envio=sha)
         if dados.get('original_sha256'):
             registro['original_sha256'] = dados['original_sha256']
-        if meta.get('acquisition') == 'camera':
-            registro.update(self.gravar_mascara(dispositivo, nome, meta['timestamp'], dados['previa']['mask_base64']))
         self.repo.gravar(caminho, registro)
         return dict(id=nome, device_id=dispositivo, duplicada=False, recebido_em_ms=registro['recebido_em_ms']), True
-
-    def gravar_mascara(self, dispositivo, nome, timestamp, mascara_base64):
-        """PNG da máscara (todas as classes, 256 x 256) da prévia em mascaras/{d}/{AAAA-MM-DD UTC}/{id}.png.
-
-        Item 19: nunca recusa a análise. Sem bucket, não faz nada; se o upload falhar, a análise é gravada sem
-        mascara_url e fica o evento mascara_nao_gravada (deploy/nuvem/mascaras_historico.py completa depois).
-        Devolve os campos para o registro da análise ({} se não gravou)."""
-        if not self.repo.bucket:
-            return {}
-        conteudo = base64.b64decode(mascara_base64)
-        sha = hashlib.sha256(conteudo).hexdigest()
-        objeto = f'mascaras/{dispositivo}/{dia_utc(timestamp)}/{nome}.png'
-        try:
-            self.repo.criar_objeto(objeto, conteudo, 'image/png')   # False: já existia (reenvio); vale igual
-        except Exception as exc:
-            log.warning('Máscara de %s/%s não gravada no Storage (%s)', dispositivo, nome, type(exc).__name__)
-            try:
-                self.repo.gravar(f'eventos/{dispositivo}/api-mascara_nao_gravada-{nome}', dict(
-                    id=f'api-mascara_nao_gravada-{nome}', timestamp_ms=self.agora_ms(), tipo='mascara_nao_gravada',
-                    severidade='aviso', origem='api', mensagem='Máscara da análise não gravada no Storage',
-                    detalhes=dict(analise_id=nome, objeto=objeto, erro=type(exc).__name__)))
-            except Exception as falha_evento:
-                log.warning('Evento mascara_nao_gravada de %s/%s não gravado (%s)', dispositivo, nome,
-                            type(falha_evento).__name__)
-            return {}
-        return dict(mascara_url=f'gs://{self.repo.bucket}/{objeto}', mascara_sha256=sha)
 
     def receber_original(self, dispositivo, nome, conteudo):
         """JPEG da captura em originais/{d}/{AAAA-MM-DD UTC}/{id}.jpg. Devolve (resposta, criado)."""
